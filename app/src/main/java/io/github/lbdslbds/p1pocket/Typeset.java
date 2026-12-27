@@ -192,7 +192,7 @@ final class Typeset {
         }
     }
 
-    private abstract static class ObjectSpan extends ReplacementSpan {
+    abstract static class ObjectSpan extends ReplacementSpan {
         int width, up, down;
 
         @Override public int getSize(Paint paint, CharSequence line, int start, int end, Paint.FontMetricsInt fm) {
@@ -244,7 +244,7 @@ final class Typeset {
         }
     }
 
-    private static final class Equation extends ObjectSpan implements Formula.Surface {
+    static final class Equation extends ObjectSpan implements Formula.Surface {
         private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         private final Formula.Box formula;
         private final float scale;

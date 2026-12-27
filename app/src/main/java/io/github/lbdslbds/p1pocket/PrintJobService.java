@@ -35,7 +35,7 @@ public final class PrintJobService extends Service {
 
     private static final class Job {
         final P1.Link link;
-        final P1.Source pages;
+        final P1.Parts pages;
         final int count;
         final long token = SystemClock.elapsedRealtimeNanos();
         String message = "正在连接喵喵机 · 0%";
@@ -43,7 +43,7 @@ public final class PrintJobService extends Service {
         volatile boolean cancelling;
         boolean dismissed;
 
-        Job(P1.Link link, P1.Source pages, int count) {
+        Job(P1.Link link, P1.Parts pages, int count) {
             this.link = link;
             this.pages = pages;
             this.count = count;
@@ -65,6 +65,10 @@ public final class PrintJobService extends Service {
     }
 
     static boolean start(Context context, P1.Link link, int pages, P1.Source source) {
+        return startParts(context, link, pages, (i, j) -> new P1.Piece(source.page(i), 1));
+    }
+
+    static boolean startParts(Context context, P1.Link link, int pages, P1.Parts source) {
         if (busy() || pages <= 0) return false;
         Job job = new Job(link, source, pages);
         current = job;
@@ -139,8 +143,8 @@ public final class PrintJobService extends Service {
         boolean success = false;
         try (P1.Link link = job.link) {
             if (!job.cancelling) {
-                P1.pages(link, job.count, job.pages, (index, percent) -> {
-                    if (!job.cancelling) main.post(() -> update(job, index, percent));
+                P1.parts(link, job.count, job.pages, (index, part, total, percent) -> {
+                    if (!job.cancelling) main.post(() -> update(job, index, part, total, percent));
                 });
                 success = true;
             }
@@ -151,10 +155,11 @@ public final class PrintJobService extends Service {
         main.post(() -> finish(job, sent));
     }
 
-    private void update(Job job, int index, int percent) {
+    private void update(Job job, int index, int part, int parts, int percent) {
         if (job != current || job.cancelling) return;
-        int total = (int) ((100L * index + percent) / job.count);
+        int total = (int) ((100L * index + (100L * part + percent) / parts) / job.count);
         String prefix = job.count > 1 ? "第 " + (index + 1) + " / " + job.count + " 页 · " : "";
+        if (parts > 1) prefix += "第 " + (part + 1) + " / " + parts + " 段 · ";
         job.message = prefix + (percent == 100 ? "正在送纸 " : "正在发送 ") + total + "%";
         job.update();
         long now = SystemClock.elapsedRealtime();

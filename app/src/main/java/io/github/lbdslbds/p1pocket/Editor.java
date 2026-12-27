@@ -28,7 +28,9 @@ final class Editor {
     final Ui ui;
     final FrameLayout root;
     final LinearLayout textCard, imageCard, docCard, docOptions;
-    final CheckBox styled, allPages;
+    final CheckBox styled, allPages, onlyPart;
+    final LinearLayout pieces;
+    final TextView pdfLayout, backPart, partInfo, forwardPart;
     final TextView pickDoc, docTitle, docHint, previous, page, next;
     final Ui.Segment tabs, size, alignment, treatment, pdfStyle, wordSize;
     final EditText input;
@@ -192,6 +194,13 @@ final class Editor {
         pdfStyle = ui.new Segment("PDF 处理", new String[]{"清晰文字", "图文混合"}, null, false, false);
         wordSize = ui.new Segment("Word 字号", new String[]{"小", "标准", "大"}, null, false, false);
         wordSize.choose(1);
+        pdfLayout = ui.button("", 14);
+        pdfLayout.setContentDescription("PDF 版面设置");
+        pdfLayout.setBackground(ui.ripple(ui.color(R.color.soft), 12));
+        pdfLayout.setCompoundDrawablesRelative(null, null,
+                ui.icon(R.drawable.ic_down, 19, ui.color(R.color.accent)), null);
+        ui.pad(pdfLayout, 12, 0);
+        ui.add(docOptions, pdfLayout, 6);
         ui.add(docOptions, pdfStyle.row, 4);
         ui.add(docOptions, wordSize.row, 4);
         divider(docOptions, 8);
@@ -205,6 +214,19 @@ final class Editor {
         pager.addView(page, Ui.fill());
         pager.addView(next);
         ui.add(docOptions, pager, 4);
+        pieces = ui.box(false);
+        backPart = ui.button("上一段", 14);
+        forwardPart = ui.button("下一段", 14);
+        ui.pad(backPart, 8, 0);
+        ui.pad(forwardPart, 8, 0);
+        partInfo = ui.label("", 14, R.color.ink, true);
+        partInfo.setGravity(Gravity.CENTER);
+        pieces.addView(backPart);
+        pieces.addView(partInfo, Ui.fill());
+        pieces.addView(forwardPart);
+        ui.add(docOptions, pieces, 0);
+        onlyPart = check("只打印预览的这一段");
+        ui.add(docOptions, onlyPart, 0);
         allPages = check("打印全部页面");
         ui.add(docOptions, allPages, 0);
         ui.add(docCard, docOptions, 0);
@@ -236,7 +258,7 @@ final class Editor {
         column.addView(footer, MATCH_PARENT, WRAP_CONTENT);
     }
 
-    private CheckBox check(String label) {
+    CheckBox check(String label) {
         CheckBox box = new CheckBox(ui.context);
         box.setText(label);
         box.setTextColor(ui.color(R.color.ink));
@@ -245,14 +267,31 @@ final class Editor {
         return box;
     }
 
-    void document(String name, boolean pdf, int index, int pages) {
+    void document(String name, boolean pdf, int index, int pages, PdfLayout.Settings settings,
+                  int part, int total, int columns, String note) {
         boolean open = name != null;
         ui.caption(pickDoc, open ? "更换文档" : "选择文档", R.drawable.ic_document, 21,
                 ui.color(R.color.accent));
         docTitle.setText(open ? name : "PDF 和 Word 文档");
         docHint.setText(!open ? "支持 .pdf、.docx 和 .doc，可预览并按页打印。"
-                : pdf ? "保留原版面，按纸宽缩放。小字建议先试印一页。"
-                : "仅提取正文并按纸宽分页，不含图片和原版式。");
+                : pdf ? total > 1 ? "先从左到右，再从上到下。相邻段有少量重叠。"
+                                  : "按纸宽缩放，可调整裁边、放大和分段。"
+                : note != null ? note : "按纸宽重新排版，切换字号后会重新分页。");
+        pdfLayout.setVisibility(pdf ? View.VISIBLE : View.GONE);
+        pdfLayout.setText("版面  ·  " + (settings.trim() ? "自动裁边" : "原边距") + "  ·  "
+                + (settings.zoom() == 1 ? "适宽" : settings.zoom() + "×") + "  ·  "
+                + (settings.cuts() == 1 ? "自动分段" : "纵向 " + settings.cuts() + " 段"));
+        boolean multiple = pdf && total > 1;
+        pieces.setVisibility(multiple ? View.VISIBLE : View.GONE);
+        onlyPart.setVisibility(multiple ? View.VISIBLE : View.GONE);
+        if (multiple) {
+            partInfo.setText((part + 1) + " / " + total + " 段   " + (part / columns + 1)
+                    + " 行 " + (part % columns + 1) + " 列");
+            backPart.setEnabled(part > 0);
+            forwardPart.setEnabled(part + 1 < total);
+            backPart.setAlpha(part > 0 ? 1 : .36f);
+            forwardPart.setAlpha(part + 1 < total ? 1 : .36f);
+        }
         docOptions.setVisibility(open ? View.VISIBLE : View.GONE);
         pdfStyle.row.setVisibility(pdf ? View.VISIBLE : View.GONE);
         wordSize.row.setVisibility(pdf ? View.GONE : View.VISIBLE);

@@ -33,9 +33,16 @@ public final class PdfService extends Service {
                  PdfRenderer pdf = new PdfRenderer(fd)) {
                 int number = data.readInt();
                 boolean photo = data.readBoolean();
+                PdfLayout.Settings options = new PdfLayout.Settings(data.readBoolean(), data.readInt(), data.readInt());
+                int index = data.readInt();
                 try (PdfRenderer.Page page = pdf.openPage(number)) {
-                    Raster raster = render(page, photo);
+                    PdfLayout.Box area = options.trim() ? bounds(page)
+                            : new PdfLayout.Box(0, 0, page.getWidth(), page.getHeight());
+                    PdfLayout.Tile part = PdfLayout.tile(area, options, index);
+                    Raster raster = render(page, photo, part);
                     reply.writeInt(pdf.getPageCount());
+                    reply.writeInt(part.count());
+                    reply.writeInt(part.columns());
                     reply.writeInt(raster.height);
                     reply.writeByteArray(raster.bits);
                 }
@@ -50,11 +57,34 @@ public final class PdfService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return worker; }
 
-    private static Raster render(PdfRenderer.Page page, boolean photo) {
-        if (page.getWidth() <= 0 || page.getHeight() <= 0) throw new IllegalArgumentException();
-        float scale = Math.min((float) Raster.WIDTH / page.getWidth(),
-                (float) Raster.MAX_HEIGHT / page.getHeight());
-        int rows = Math.max(1, Math.min(Raster.MAX_HEIGHT, Math.round(page.getHeight() * scale)));
+    // A small rolling scan finds margins without rasterizing a full-size page.
+    private static PdfLayout.Box bounds(PdfRenderer.Page page) {
+        float scale = Math.min(384f / page.getWidth(), 1280f / page.getHeight());
+        int width = Math.max(1, (int) Math.ceil(page.getWidth() * scale));
+        int height = Math.max(1, (int) Math.ceil(page.getHeight() * scale));
+        PdfLayout.Ink ink = new PdfLayout.Ink();
+        Bitmap band = Bitmap.createBitmap(width, 128, Bitmap.Config.ARGB_8888);
+        int[] line = new int[width];
+        Matrix matrix = new Matrix();
+        try {
+            for (int y = 0; y < height; y += 128) {
+                matrix.setScale(scale, scale);
+                matrix.postTranslate(0, -y);
+                band.eraseColor(Color.WHITE);
+                page.render(band, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                for (int r = 0; r < Math.min(128, height - y); r++) {
+                    band.getPixels(line, 0, width, 0, r, width, 1);
+                    ink.row(line, y + r);
+                }
+            }
+        } finally {
+            band.recycle();
+        }
+        return ink.box(page.getWidth(), page.getHeight(), scale);
+    }
+
+    private static Raster render(PdfRenderer.Page page, boolean photo, PdfLayout.Tile part) {
+        int rows = part.height();
         Raster output = new Raster(rows);
         Raster.Writer writer = new Raster.Writer(output, photo, photo ? 128 : 193);
         int[] line = new int[Raster.WIDTH];
@@ -63,8 +93,8 @@ public final class PdfService extends Service {
         try {
             Matrix transform = new Matrix();
             for (int y = 0; y < rows; y += band) {
-                transform.setScale(scale, scale);
-                transform.postTranslate((Raster.WIDTH - page.getWidth() * scale) / 2, -y);
+                transform.setScale(part.scale(), part.scale());
+                transform.postTranslate(part.x(), part.y() - y);
                 bmp.eraseColor(Color.WHITE);
                 page.render(bmp, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
                 for (int row = 0; row < Math.min(band, rows - y); row++) {
@@ -78,7 +108,8 @@ public final class PdfService extends Service {
         return output;
     }
 
-    static PaperBook.Page read(Context app, Uri uri, int index, boolean photo)
+    static PaperBook.Page read(Context app, Uri uri, int index, boolean photo,
+                               PdfLayout.Settings options, int part)
             throws IOException, InterruptedException {
         ArrayBlockingQueue<IBinder> connected = new ArrayBlockingQueue<>(1);
         ServiceConnection connection = new ServiceConnection() {
@@ -101,13 +132,21 @@ public final class PdfService extends Service {
             request.writeFileDescriptor(file.getFileDescriptor());
             request.writeInt(index);
             request.writeBoolean(photo);
+            request.writeBoolean(options.trim());
+            request.writeInt(options.zoom());
+            request.writeInt(options.cuts());
+            request.writeInt(part);
             if (!binder.transact(PAGE, request, response, 0)) throw new IOException("PDF render failed");
             int count = response.readInt();
             if (count == -1) throw new PaperText.Problem("不支持加密 PDF，请先解除文档密码");
             if (count <= index) throw new PaperText.Problem("无法读取该 PDF 页面，请检查文件");
+            int parts = response.readInt(), columns = response.readInt();
+            if (parts < 1 || parts > 192 || columns < 1 || columns > 3 || parts % columns != 0) {
+                throw new IOException("Invalid PDF geometry");
+            }
             Raster raster = new Raster(response.readInt());
             response.readByteArray(raster.bits);
-            return new PaperBook.Page(raster, count);
+            return new PaperBook.Page(raster, count, parts, columns, null);
         } catch (RemoteException e) {
             throw new IOException(e);
         } finally {

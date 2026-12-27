@@ -13,7 +13,7 @@ import java.util.Locale;
 
 /** Word pages are lengths of thermal paper. A PDF page keeps its original aspect ratio. */
 final class PaperBook {
-    record Page(Raster raster, int count) { }
+    record Page(Raster raster, int count, int parts, int columns, String note) { }
     private static final int[] SIZES = {20, 26, 34};
     private final Uri uri;
     final String title;
@@ -44,9 +44,10 @@ final class PaperBook {
         }
     }
 
-    Page read(Context app, int number, int style) throws IOException, InterruptedException {
+    Page read(Context app, int number, int style, PdfLayout.Settings options, int part)
+            throws IOException, InterruptedException {
         if (Thread.interrupted()) throw new InterruptedException();
-        if (pdf()) return PdfService.read(app, uri, number, style == 1);
+        if (pdf()) return PdfService.read(app, uri, number, style == 1, options, part);
         return word(number, SIZES[style]);
     }
 
@@ -68,6 +69,6 @@ final class PaperBook {
         }
         if (number < 0 || number >= boundaries.size() - 1) throw new PaperText.Problem("页码超出范围");
         return new Page(Renderer.textPage(layout, boundaries.get(number), boundaries.get(number + 1)),
-                boundaries.size() - 1);
+                boundaries.size() - 1, 1, 1, "仅提取正文并按纸宽分页，不含图片和原版式。");
     }
 }

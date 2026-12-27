@@ -56,6 +56,9 @@ public final class MainActivity extends Activity implements PrintJobService.List
     private PrinterPicker picker;
     private int sourceHint, pageIndex, pageCount;
     private Uri bookUri, restoreBook;
+    private PdfLayout.Settings pdfLayout = PdfLayout.Settings.DEFAULT;
+    private int partIndex, partCount = 1, partColumns = 1;
+    private String bookNote;
     private PaperBook book;
     private boolean printing, requestingNotice;
 
@@ -79,6 +82,10 @@ public final class MainActivity extends Activity implements PrintJobService.List
             restoreBook = state.getParcelable("book", Uri.class);
             pageIndex = state.getInt("page");
             editor.pdfStyle.choose(state.getInt("pdfStyle"));
+            pdfLayout = new PdfLayout.Settings(state.getBoolean("crop", true),
+                    state.getInt("zoom", 1), state.getInt("cuts", 1));
+            partIndex = state.getInt("part");
+            editor.onlyPart.setChecked(state.getBoolean("onlyPart"));
             editor.wordSize.choose(state.getInt("wordSize", 1));
             editor.allPages.setChecked(state.getBoolean("all"));
             requestingNotice = state.getBoolean("requestingNotice");
@@ -145,12 +152,22 @@ public final class MainActivity extends Activity implements PrintJobService.List
         editor.next.setOnClickListener(v -> goTo(pageIndex + 1));
         editor.page.setOnClickListener(v -> jump());
         editor.pdfStyle.onChange = this::refresh;
+        editor.pdfLayout.setOnClickListener(v -> adjustPdf());
+        editor.backPart.setOnClickListener(v -> showPart(partIndex - 1));
+        editor.forwardPart.setOnClickListener(v -> showPart(partIndex + 1));
+        editor.onlyPart.setOnClickListener(v -> {
+            if (editor.onlyPart.isChecked()) editor.allPages.setChecked(false);
+            updatePrint();
+        });
         editor.wordSize.onChange = () -> {
             pageIndex = pageCount = 0;
             editor.allPages.setChecked(false);
             refresh();
         };
-        editor.allPages.setOnClickListener(v -> updatePrint());
+        editor.allPages.setOnClickListener(v -> {
+            if (editor.allPages.isChecked()) editor.onlyPart.setChecked(false);
+            updatePrint();
+        });
         editor.open.setOnClickListener(v -> {
             if (editor.input.length() == 0) chooseFile(DOCUMENT);
             else new AlertDialog.Builder(this).setMessage("打开文件将替换当前输入的内容。")
@@ -190,9 +207,14 @@ public final class MainActivity extends Activity implements PrintJobService.List
             if (PrintJobService.busy()) PrintJobService.cancel();
             else if (sheet != null && all()) {
                 new AlertDialog.Builder(this).setTitle("连续打印 " + pageCount + " 页？")
-                        .setMessage("从第一页开始，跳过空白页。请确认纸卷余量。")
+                        .setMessage("从第一页开始，包含所有分段，跳过空白内容。请确认纸卷余量。")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("全部打印", (d, which) -> bluetooth(target == null)).show();
+            } else if (sheet != null && wholePage()) {
+                new AlertDialog.Builder(this).setTitle("打印本页 " + partCount + " 段？")
+                        .setMessage("先从左到右，再从上到下。各段边缘有少量重叠。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("打印整页", (d, which) -> bluetooth(target == null)).show();
             } else if (sheet != null) bluetooth(target == null);
         });
     }
@@ -201,16 +223,69 @@ public final class MainActivity extends Activity implements PrintJobService.List
         return editor.tabs.selected == 2 && pageCount > 1 && editor.allPages.isChecked();
     }
 
+    private boolean wholePage() {
+        return editor.tabs.selected == 2 && partCount > 1 && !editor.onlyPart.isChecked();
+    }
+
+    private void showPart(int part) {
+        if (part < 0 || part >= partCount || part == partIndex) return;
+        partIndex = part;
+        refresh();
+    }
+
+    private void firstPart() {
+        partIndex = 0;
+        partCount = partColumns = 1;
+        editor.onlyPart.setChecked(false);
+    }
+
+    private void adjustPdf() {
+        Ui ui = editor.ui;
+        android.widget.LinearLayout content = ui.box(true);
+        ui.pad(content, 20, 10);
+        android.widget.CheckBox crop = editor.check("自动裁剪空白边距");
+        crop.setChecked(pdfLayout.trim());
+        ui.add(content, crop, 0);
+        ui.add(content, ui.label("放大倍数", 15, R.color.ink, true), 10);
+        Ui.Segment zoom = ui.new Segment("放大倍数", new String[]{"适宽", "2×", "3×"}, null, false, false);
+        zoom.choose(pdfLayout.zoom() - 1);
+        ui.add(content, zoom.row, 4);
+        ui.add(content, ui.label("纵向分段", 15, R.color.ink, true), 12);
+        Ui.Segment cuts = ui.new Segment("纵向分段", new String[]{"自动", "2 段", "3 段"}, null, false, false);
+        cuts.choose(pdfLayout.cuts() - 1);
+        ui.add(content, cuts.row, 4);
+        android.widget.TextView note = ui.label("", 14, R.color.dim, false);
+        ui.add(content, note, 10);
+        zoom.onChange = cuts.onChange = () -> {
+            int x = zoom.selected + 1, y = cuts.selected + 1;
+            note.setText((x == 1 ? "按纸宽打印" : "横向分成 " + x + " 列") + "，每页"
+                    + (x * y == 1 ? "通常 1 段" : "至少 " + x * y + " 段")
+                    + "。超长页会自动分段。可逐段预览和单独打印。");
+        };
+        zoom.onChange.run();
+        new AlertDialog.Builder(this).setTitle("PDF 版面").setView(content)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("应用", (d, which) -> {
+                    pdfLayout = new PdfLayout.Settings(crop.isChecked(), zoom.selected + 1, cuts.selected + 1);
+                    firstPart();
+                    editor.allPages.setChecked(false);
+                    refresh();
+                }).show();
+    }
+
     private void updatePrint() {
         if (PrintJobService.busy() || importing) return;
-        boolean enabled = sheet != null && (sheet.hasInk() || all());
+        boolean enabled = sheet != null && (sheet.hasInk() || all() || wholePage());
         editor.printButton(enabled, false, all() ? "打印全部 " + pageCount + " 页"
+                : wholePage() ? "打印本页 " + partCount + " 段"
+                : editor.tabs.selected == 2 && partCount > 1 ? "打印第 " + (partIndex + 1) + " 段"
                 : editor.tabs.selected == 2 && pageCount > 1 ? "打印第 " + (pageIndex + 1) + " 页" : "打印");
     }
 
     private void goTo(int index) {
         if (index >= 0 && index < pageCount && index != pageIndex) {
             pageIndex = index;
+            firstPart();
             refresh();
         }
     }
@@ -298,10 +373,12 @@ public final class MainActivity extends Activity implements PrintJobService.List
                         typeface = chosen;
                     } else if (opened != null) {
                         book = opened;
+                        bookNote = null;
                         bookUri = uri;
                         pageCount = 0;
                         if (request != RESTORE) {
                             pageIndex = 0;
+                            firstPart();
                             editor.allPages.setChecked(false);
                             editor.tabs.choose(2);
                         }
@@ -355,7 +432,8 @@ public final class MainActivity extends Activity implements PrintJobService.List
     }
 
     private void documentInfo() {
-        editor.document(book == null ? null : book.title, book != null && book.pdf(), pageIndex, pageCount);
+        editor.document(book == null ? null : book.title, book != null && book.pdf(), pageIndex, pageCount,
+                pdfLayout, partIndex, partCount, partColumns, bookNote);
     }
 
     private void refresh() {
@@ -382,7 +460,8 @@ public final class MainActivity extends Activity implements PrintJobService.List
         int size = SIZES[editor.size.selected];
         int hintMode = sourceHint;
         boolean formatted = editor.styled.isChecked();
-        int number = pageIndex, style = bookStyle();
+        int number = pageIndex, style = bookStyle(), segment = partIndex;
+        PdfLayout.Settings options = pdfLayout;
         Typeface selectedFont = typeface;
         Layout.Alignment align = ALIGNMENTS[editor.alignment.selected];
         boolean photo = editor.treatment.selected == 0;
@@ -390,7 +469,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
         if (document) editor.receipt.show(null, "正在排版…");
         pending = renderer.schedule(() -> {
             try {
-                PaperBook.Page page = document ? open.read(getApplicationContext(), number, style) : null;
+                PaperBook.Page page = document ? open.read(getApplicationContext(), number, style, options, segment) : null;
                 AutoFormat format = document || picture ? null : AutoFormat.detect(value, hintMode);
                 if (format != null) runOnUiThread(() -> {
                     if (version == generation) {
@@ -406,6 +485,9 @@ public final class MainActivity extends Activity implements PrintJobService.List
                     if (version != generation || PrintJobService.busy()) return;
                     if (document) {
                         pageCount = page.count();
+                        partCount = page.parts();
+                        partColumns = page.columns();
+                        bookNote = page.note();
                         documentInfo();
                     }
                     sheet = result;
@@ -504,11 +586,19 @@ public final class MainActivity extends Activity implements PrintJobService.List
             Raster preview = sheet;
             PaperBook document = book;
             int style = bookStyle(), index = pageIndex;
-            int count = all() ? pageCount : 1;
+            boolean everyPage = all();
+            int count = everyPage ? pageCount : 1;
+            int selected = partIndex, pieces = partCount;
+            PdfLayout.Settings options = pdfLayout;
             android.content.Context app = getApplicationContext();
-            P1.Source pages = count == 1 ? i -> preview
-                    : i -> i == index ? preview : document.read(app, i, style).raster();
-            if (!PrintJobService.start(this, link, count, pages)) {
+            P1.Parts pages = !everyPage && !wholePage() ? (i, j) -> new P1.Piece(preview, 1)
+                    : (i, j) -> {
+                        int number = everyPage ? i : index;
+                        if (number == index && j == selected) return new P1.Piece(preview, pieces);
+                        PaperBook.Page rendered = document.read(app, number, style, options, j);
+                        return new P1.Piece(rendered.raster(), rendered.parts());
+                    };
+            if (!PrintJobService.startParts(this, link, count, pages)) {
                 editor.message("无法启动打印任务，请返回应用后重试", true);
             }
         }
@@ -589,6 +679,11 @@ public final class MainActivity extends Activity implements PrintJobService.List
         out.putInt("page", pageIndex);
         out.putInt("wordSize", editor.wordSize.selected);
         out.putInt("pdfStyle", editor.pdfStyle.selected);
+        out.putBoolean("crop", pdfLayout.trim());
+        out.putInt("zoom", pdfLayout.zoom());
+        out.putInt("cuts", pdfLayout.cuts());
+        out.putInt("part", partIndex);
+        out.putBoolean("onlyPart", editor.onlyPart.isChecked());
         out.putBoolean("all", editor.allPages.isChecked());
         out.putBoolean("requestingNotice", requestingNotice);
         out.putInt("fontIndex", fontIndex);

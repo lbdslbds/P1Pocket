@@ -110,6 +110,21 @@ public class P1Test {
         assertEquals(3, p.frames.size());
     }
 
+    @Test public void splitPagesAreLazyAndOrdered() throws Exception {
+        Printer printer = new Printer();
+        List<Integer> loaded = new ArrayList<>();
+        List<Integer> progress = new ArrayList<>();
+        P1.parts(printer, 2, (page, part) -> {
+            loaded.add(page * 10 + part);
+            Raster r = new Raster(32);
+            r.bits[0] = (byte) (part + 1);
+            return new P1.Piece(r, page == 0 ? 2 : 3);
+        }, (page, part, total, percent) -> progress.add((100 * page + (100 * part + percent) / total) / 2));
+        assertEquals(List.of(0, 1, 10, 11, 12), loaded);
+        assertEquals(List.of(0, 25, 25, 50, 50, 66, 66, 83, 83, 100), progress);
+        assertEquals(5, printer.frames.stream().filter(f -> f[1] == 26).count());
+    }
+
     @Test public void cancellationNeverRetriesOrFeeds() {
         Printer p = new Printer();
         Raster sheet = new Raster(48);

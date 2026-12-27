@@ -229,7 +229,7 @@ tap(docs, "选择文档")
 pdf = pick_download("pdf")
 assert find(pdf, "打印第 1 页").get("enabled") == "true"
 find(pdf, "第 1 / 2 页")
-assert any("384 × 440" in n.get("text", "") for n in pdf.iter("node"))
+assert not any("384 × 440" in n.get("text", "") for n in pdf.iter("node"))
 memory("pdf")
 tap(pdf, "下一页")
 second = snapshot("pdf2")
@@ -243,7 +243,32 @@ tap(confirm, "取消")
 # Wait for input focus to return to the underlying window after dismissal.
 dismissed = snapshot("after-confirm")
 assert find(dismissed, "打印全部页面").get("checked") == "true"
-tap(dismissed, "更换文档")
+tap(dismissed, "PDF 版面设置")
+options = snapshot("pdf-options")
+crop = "自动裁剪空白边距"
+assert find(options, crop).get("checked") == "true"
+tap(options, crop)
+tap(options, "应用")
+original = snapshot("pdf-original")
+assert any("384 × 440" in n.get("text", "") for n in original.iter("node"))
+tap(original, "PDF 版面设置")
+options = snapshot("pdf-options-uncropped")
+assert find(options, crop).get("checked") == "false"
+tap(options, crop)
+tap(options, "2×")
+tap(options, "2 段")
+chosen = snapshot("pdf-enlarge")
+tap(chosen, "应用")
+enlarged = snapshot("pdf-segments")
+find(enlarged, "打印本页 4 段")
+assert find(enlarged, "打印全部页面").get("checked") == "false"
+tap(enlarged, "下一段")
+piece = snapshot("pdf-part2")
+tap(piece, "只打印预览的这一段")
+single = snapshot("pdf-single")
+assert find(single, "打印第 2 段").get("enabled") == "true"
+memory("zoom")
+tap(single, "更换文档")
 word = pick_download("docx")
 assert find(word, "打印第 1 页").get("enabled") == "true"
 memory("docx")

@@ -32,21 +32,43 @@ final class P1 {
 
     static void pages(Link link, int count, Source source, BiConsumer<Integer, Integer> progress)
             throws IOException, InterruptedException {
+        parts(link, count, (i, j) -> new Piece(source.page(i), 1),
+                (i, j, parts, n) -> progress.accept(i, n));
+    }
+
+    record Piece(Raster raster, int count) { }
+    interface Parts {
+        Piece get(int page, int part) throws IOException, InterruptedException;
+    }
+    interface Progress {
+        void report(int page, int part, int parts, int percent);
+    }
+
+    /** Read one piece at a time. Different pages can have different aspect ratios. */
+    static void parts(Link link, int count, Parts source, Progress progress)
+            throws IOException, InterruptedException {
         boolean connected = false;
         for (int i = 0; i < count; i++) {
-            if (Thread.interrupted()) throw new InterruptedException();
-            Raster page = source.page(i);
-            if (Thread.interrupted()) throw new InterruptedException();
-            if (!page.hasInk()) {
-                progress.accept(i, 100);
-                continue;
+            int remaining = 1;
+            for (int j = 0; j < remaining; j++) {
+                if (Thread.interrupted()) throw new InterruptedException();
+                Piece piece = source.get(i, j);
+                if (Thread.interrupted()) throw new InterruptedException();
+                int total = piece.count(), page = i, part = j;
+                if (total < 1 || total > 192 || (j != 0 && total != remaining)) {
+                    throw new IOException("文档已改变，请重新打开");
+                }
+                remaining = total;
+                if (!piece.raster().hasInk()) {
+                    progress.report(page, part, total, 100);
+                    continue;
+                }
+                if (!connected) {
+                    connect(link);
+                    connected = true;
+                }
+                send(link, piece.raster(), n -> progress.report(page, part, total, n));
             }
-            if (!connected) {
-                connect(link);
-                connected = true;
-            }
-            int index = i;
-            send(link, page, percent -> progress.accept(index, percent));
         }
         if (!connected) throw new IOException("预览为空");
     }
