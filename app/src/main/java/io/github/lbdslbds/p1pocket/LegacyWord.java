@@ -1,5 +1,7 @@
 package io.github.lbdslbds.p1pocket;
 
+import android.graphics.BitmapFactory;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -127,7 +129,9 @@ final class LegacyWord {
         int pieces = (size - 4) / 12;
         int desc = p + (pieces + 1) * 4;
         StringBuilder raw = new StringBuilder(chars);
-        Map<Integer, Integer> images = new HashMap<>();
+        Map<Integer, WordFlow.Image> images = new HashMap<>();
+        Stream data = null;
+        boolean checkedData = false;
         for (int i = 0; i < pieces && raw.length() < chars; i++) {
             int first = table.i32(p + i * 4);
             int last = Math.min(chars, table.i32(p + (i + 1) * 4));
@@ -141,7 +145,13 @@ final class LegacyWord {
                 if (raw.charAt(k) != 1) continue;
                 if (images.size() >= 256) throw WordText.large();
                 int address = (ansi ? start / 2 : start) + (k - first) * (ansi ? 1 : 2);
-                images.put(k, picturePosition(word, table, address));
+                if (!checkedData) {
+                    checkedData = true;
+                    try { data = find("Data"); }
+                    catch (PaperText.Problem | IndexOutOfBoundsException missing) { data = null; }
+                }
+                int pos = picturePosition(word, table, address);
+                images.put(k, describe(data, pos));
             }
         }
         if (raw.length() != chars) throw invalid();
@@ -187,6 +197,50 @@ final class LegacyWord {
         return -1;
     }
 
+    // Measure just the image header for pagination. Pixels are read on demand.
+    private static WordFlow.Image describe(Stream data, int pos) {
+        if (data == null || pos < 0) return null;
+        InputStream header = image(data, pos, 64 * 1024);
+        if (header == null) return null;
+        BitmapFactory.Options info = new BitmapFactory.Options();
+        info.inJustDecodeBounds = true;
+        BitmapFactory.decodeStream(header, null, info);
+        return new WordFlow.Image(Integer.toString(pos), info.outWidth, info.outHeight);
+    }
+
+    private static InputStream image(Stream data, int pos, int max) {
+        if (pos < 0 || pos > data.size - 68 || data.u16(pos + 4) != 68) return null;
+        int bytes = data.i32(pos);
+        if (bytes < 76 || bytes > data.size - pos) return null;
+        // Inline OfficeArt records contain a BLIP header, one or two UIDs and a tag.
+        int end = pos + bytes;
+        for (int q = pos + 68; q + 8 <= Math.min(end, pos + 65536); q++) {
+            int type = data.u16(q + 2);
+            if (type != 0xf01d && type != 0xf01e && type != 0xf02a) continue;
+            int length = data.i32(q + 4);
+            if (length < 25 || length > end - q - 8) continue;
+            int head = ((data.u16(q) >>> 4) & 1) == 0 ? 17 : 33;
+            int start = q + 8 + head;
+            if (length < head + 8) continue;
+            if (data.u16(start) != 0x5089 && data.u16(start) != 0xd8ff) continue;
+            return new InputStream() {
+                int cursor = start;
+                final int limit = start + Math.min(max, length - head);
+                @Override public int read() {
+                    return cursor < limit ? data.u8(cursor++) : -1;
+                }
+                @Override public int read(byte[] b, int off, int len) {
+                    if (len == 0) return 0;
+                    if (cursor >= limit) return -1;
+                    int n = Math.min(len, limit - cursor);
+                    for (int i = 0; i < n; i++) b[off + i] = (byte) data.u8(cursor++);
+                    return n;
+                }
+            };
+        }
+        return null;
+    }
+
     static void pictures(InputStream input, Map<String, List<WordMedia.Picture>> wanted)
             throws IOException, InterruptedException {
         byte[] file = input.readNBytes(MAX + 1);
@@ -195,37 +249,8 @@ final class LegacyWord {
             Stream data = new LegacyWord(file).find("Data");
             for (var item : wanted.entrySet()) {
                 if (Thread.interrupted()) throw new InterruptedException();
-                int pos = Integer.parseInt(item.getKey());
-                if (pos < 0 || pos > data.size - 68 || data.u16(pos + 4) != 68) continue;
-                int bytes = data.i32(pos);
-                if (bytes < 76 || bytes > data.size - pos) continue;
-                // Inline OfficeArt records contain a BLIP header, one or two UIDs and a tag.
-                int end = pos + bytes;
-                for (int q = pos + 68; q + 8 <= Math.min(end, pos + 65536); q++) {
-                    int type = data.u16(q + 2);
-                    if (type != 0xf01d && type != 0xf01e && type != 0xf02a) continue;
-                    int length = data.i32(q + 4);
-                    if (length < 25 || length > end - q - 8) continue;
-                    int head = ((data.u16(q) >>> 4) & 1) == 0 ? 17 : 33;
-                    int start = q + 8 + head;
-                    if (length < head + 8) continue;
-                    if (data.u16(start) != 0x5089 && data.u16(start) != 0xd8ff) continue;
-                    WordMedia.decode(new InputStream() {
-                        int cursor = start;
-                        final int limit = start + length - head;
-                        @Override public int read() {
-                            return cursor < limit ? data.u8(cursor++) : -1;
-                        }
-                        @Override public int read(byte[] b, int off, int len) {
-                            if (len == 0) return 0;
-                            if (cursor >= limit) return -1;
-                            int n = Math.min(len, limit - cursor);
-                            for (int i = 0; i < n; i++) b[off + i] = (byte) data.u8(cursor++);
-                            return n;
-                        }
-                    }, item.getValue());
-                    break;
-                }
+                InputStream photo = image(data, Integer.parseInt(item.getKey()), MAX);
+                if (photo != null) WordMedia.decode(photo, item.getValue());
             }
         } catch (PaperText.Problem | IndexOutOfBoundsException badObject) {
             // Unsupported OLE and metafile objects are identified in the preview.

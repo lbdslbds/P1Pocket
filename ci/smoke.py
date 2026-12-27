@@ -287,6 +287,9 @@ legacy = pick_download("doc")
 assert find(legacy, "打印").get("enabled") == "true"
 assert any("图片 1 · 表格 1 · 公式 1" in n.get("text", "") for n in legacy.iter("node"))
 assert not any("部分对象" in n.get("text", "") for n in legacy.iter("node"))
+# The source is a wide PNG. Its actual dimensions should avoid a large blank border.
+assert any(re.search(r"384 × 4\d\d 点", n.get("text", "")) for n in legacy.iter("node"))
+memory("doc")
 tap(legacy, "文字")
 assert find(snapshot("text-after-doc"), style).get("checked") == "true"
 print("Android 16 release smoke test passed")

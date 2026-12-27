@@ -138,6 +138,6 @@ final class WordMedia {
         } finally {
             strip.recycle();
         }
-        return Renderer.preview(raster);
+        return Renderer.preview(raster, width);
     }
 }

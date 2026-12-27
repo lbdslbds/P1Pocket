@@ -84,10 +84,21 @@ final class Renderer {
 
     // One alpha byte per dot. The preview is made from the actual print data.
     static Bitmap preview(Raster sheet) {
-        Bitmap result = Bitmap.createBitmap(Raster.WIDTH, sheet.height, Bitmap.Config.ALPHA_8);
+        return preview(sheet, Raster.WIDTH);
+    }
+
+    // Use only the cell width for embedded pictures. ALPHA_8 rows can include padding.
+    static Bitmap preview(Raster sheet, int width) {
+        Bitmap result = Bitmap.createBitmap(width, sheet.height, Bitmap.Config.ALPHA_8);
         ByteBuffer mask = ByteBuffer.allocate(result.getByteCount());
-        for (byte bits : sheet.bits) {
-            for (int bit = 7; bit >= 0; bit--) mask.put((byte) -((bits >>> bit) & 1));
+        int stride = result.getRowBytes();
+        for (int y = 0; y < sheet.height; y++) {
+            mask.position(y * stride);
+            int offset = y * Raster.STRIDE;
+            for (int x = 0; x < width; x++) {
+                int bits = sheet.bits[offset + (x >> 3)];
+                mask.put((byte) -((bits >>> (7 - (x & 7))) & 1));
+            }
         }
         mask.rewind();
         result.copyPixelsFromBuffer(mask);

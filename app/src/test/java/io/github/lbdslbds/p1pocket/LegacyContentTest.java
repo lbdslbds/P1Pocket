@@ -17,7 +17,7 @@ public class LegacyContentTest {
 
     @Test public void retainsObjectOrderCellsAndFieldResults() {
         WordFlow doc = LegacyContent.parse("\u0001\r左\u0007右\u0007\u00071\u00072\u0007\u0007"
-                + "\u0013 EQ \\F(a,b)\u0014cached\u0015\r\u0013 PAGE \u00142\u0015", Map.of(0, 86));
+                + "\u0013 EQ \\F(a,b)\u0014cached\u0015\r\u0013 PAGE \u00142\u0015", Map.of(0, new WordFlow.Image("86", 600, 180)));
         assertEquals(1, doc.pictures);
         assertEquals(1, doc.tables);
         assertEquals(1, doc.equations);

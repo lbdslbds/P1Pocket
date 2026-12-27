@@ -94,8 +94,12 @@ final class WordFlow {
         final ArrayList<StaticLayout> cells = new ArrayList<>();
         final int[] edges;
         final boolean[] continues;
+        final List<Integer> table;
+        int top, bottom;
+        boolean first, last;
 
         GridLine(Row row, int size, int available) {
+            table = row.widths;
             int columns = 0;
             for (Cell cell : row.cells) columns += cell.span;
             if (columns < 1 || columns > 12 || available < columns * 22) {
@@ -126,20 +130,38 @@ final class WordFlow {
             if (up > 3900) throw new PaperText.Problem("表格单行过长，请使用小字号或另存为 PDF");
         }
 
+        // Android inserts paragraph spacing between replacement spans. Extend the
+        // dividers through that space, but close the grid at every paper break.
+        private boolean adjacent(Spanned text, int pos, int from, int to) {
+            if (pos < from || pos >= to || text.charAt(pos) != '\ufffc') return false;
+            GridLine[] neighbor = text.getSpans(pos, pos + 1, GridLine.class);
+            return neighbor.length == 1 && neighbor[0].table == table;
+        }
+
+        void position(StaticLayout page, Spanned text, int from, int to) {
+            int pos = text.getSpanStart(this);
+            int line = page.getLineForOffset(pos);
+            int baseline = page.getLineBaseline(line);
+            first = !adjacent(text, pos - 2, from, to);
+            last = !adjacent(text, pos + 2, from, to);
+            top = first ? -up : page.getLineTop(line) - baseline;
+            bottom = last ? 0 : page.getLineTop(line + 1) - baseline;
+        }
+
         @Override void paintObject(Canvas canvas) {
             Paint ink = new Paint();
             for (int i = 0; i < cells.size(); i++) {
                 int x = edges[i], end = edges[i + 1];
-                canvas.drawRect(x, -up, x + 1, 0, ink);
-                if (!continues[i]) canvas.drawRect(x, -up, end, -up + 1, ink);
+                canvas.drawRect(x, top, x + 1, bottom, ink);
+                if (first || !continues[i]) canvas.drawRect(x, top, end, top + 1, ink);
                 canvas.save();
-                canvas.clipRect(x + 1, -up + 1, end - 1, -1);
-                canvas.translate(x + 4, -up + 4);
+                canvas.clipRect(x + 1, top + 1, end - 1, bottom - 1);
+                canvas.translate(x + 4, -up + 4 + (bottom / 2));
                 cells.get(i).draw(canvas);
                 canvas.restore();
             }
-            canvas.drawRect(width - 1, -up, width, 0, ink);
-            canvas.drawRect(0, -1, width, 0, ink);
+            canvas.drawRect(width - 1, top, width, bottom, ink);
+            if (last) canvas.drawRect(0, bottom - 1, width, bottom, ink);
         }
     }
 
@@ -148,6 +170,7 @@ final class WordFlow {
         for (Typeset.ObjectSpan span : rich.getSpans(start, end, Typeset.ObjectSpan.class)) {
             if (span instanceof WordMedia.Picture picture) media.add(picture);
             if (span instanceof GridLine line) {
+                line.position(page, rich, start, end);
                 for (StaticLayout cell : line.cells) collect(cell, 0, cell.getText().length());
             }
         }
