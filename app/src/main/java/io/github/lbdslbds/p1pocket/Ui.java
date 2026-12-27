@@ -78,8 +78,11 @@ final class Ui {
         t.setIncludeFontPadding(false);
         t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(48));
         t.setSingleLine(true);
+        // setSingleLine resets TextView's minimum line height. Keep the touch
+        // target at least 48 dp even when the only content is a 20 dp icon.
+        t.setMinimumHeight(dp(48));
+        t.setMinHeight(dp(48));
         t.setFocusable(true);
         t.setClickable(true);
         t.setBackground(ripple(Color.TRANSPARENT, 14));

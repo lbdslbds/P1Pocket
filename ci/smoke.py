@@ -15,10 +15,11 @@ def shell(*args):
 
 def snapshot(name):
     time.sleep(1)
-    (OUT / f"{name}.png").write_bytes(subprocess.check_output(["adb", "exec-out", "screencap", "-p"]))
     shell("uiautomator", "dump", "/sdcard/p1.xml")
     xml = shell("cat", "/sdcard/p1.xml")
     (OUT / f"{name}.xml").write_text(xml)
+    (OUT / f"{name}.png").write_bytes(subprocess.check_output(
+        ["adb", "exec-out", "screencap", "-p"], timeout=20))
     return ET.fromstring(xml)
 
 
@@ -41,11 +42,37 @@ def memory(name):
     assert "TOTAL PSS:" in report
 
 
+def share_screenshot():
+    # Exercise a real MediaStore content URI with a one-shot read grant.
+    # Only use the screenshot of the clean emulator produced by this job.
+    remote = "/sdcard/Pictures/P1Pocket.png"
+    subprocess.run(["adb", "push", str(OUT / "home.png"), remote], check=True, timeout=20)
+    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+          "-d", "file://" + remote)
+    collection = "content://media/external/images/media"
+    for _ in range(15):
+        rows = shell("content", "query", "--uri", collection, "--projection", "_id:_display_name")
+        match = re.search(r"_id=(\d+), _display_name=P1Pocket\.png", rows)
+        if match:
+            uri = collection + "/" + match[1]
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Screenshot missing from MediaStore")
+    print(shell("am", "start", "-W", "-n", f"{PKG}/.MainActivity",
+                "-a", "android.intent.action.SEND", "-d", uri, "-t", "image/png",
+                "--grant-read-uri-permission", "--eu", "android.intent.extra.STREAM", uri))
+
+
 assert shell("getprop", "ro.build.version.sdk").strip() == "36"
 print(shell("am", "start", "-W", "-n", f"{PKG}/.MainActivity"))
 time.sleep(3)
 start = snapshot("home")
 assert find(start, "打印").get("enabled") == "false"
+for control in ["插入示例", "居中", "选择打印机", "文字", "打印"]:
+    bounds = find(start, control).get("bounds")
+    _, top, _, bottom = map(int, re.findall(r"\d+", bounds))
+    assert bottom - top >= 126, f"Touch target below 48 dp: {control}"
 memory("idle")
 tap(start, "插入示例")
 sample = snapshot("sample")
@@ -63,4 +90,16 @@ dark = snapshot("dark")
 tap(dark, "文字")
 restored = snapshot("restored")
 assert find(restored, "打印").get("enabled") == "true"
+shell("cmd", "uimode", "night", "no")
+time.sleep(2)
+share_screenshot()
+image = snapshot("shared")
+assert find(image, "打印").get("enabled") == "true"
+find(image, "更换图片")
+assert any("384 × 832" in n.get("text", "") for n in image.iter("node"))
+memory("image")
+tap(image, "线稿黑白")
+line = snapshot("line")
+assert find(line, "线稿黑白").get("selected") == "true"
+assert find(line, "打印").get("enabled") == "true"
 print("Android 16 release smoke test passed")
