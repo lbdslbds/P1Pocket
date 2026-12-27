@@ -10,6 +10,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -26,8 +27,10 @@ final class Editor {
     static final int LIMIT = PaperText.LIMIT;
     final Ui ui;
     final FrameLayout root;
-    final LinearLayout textCard, imageCard;
-    final Ui.Segment tabs, mode, size, alignment, treatment;
+    final LinearLayout textCard, imageCard, docCard, docOptions;
+    final CheckBox styled, allPages;
+    final TextView pickDoc, docTitle, docHint, previous, page, next;
+    final Ui.Segment tabs, size, alignment, treatment, pdfStyle, wordSize;
     final EditText input;
     final SeekBar shade;
     final TextView device, sample, open, font, count, select, details, status, print;
@@ -80,14 +83,11 @@ final class Editor {
         header.addView(device);
         ui.add(body, header, 0);
 
-        tabs = ui.new Segment("打印内容", new String[]{"文字", "图片"},
-                new int[]{R.drawable.ic_text, R.drawable.ic_picture}, false, true);
+        tabs = ui.new Segment("打印内容", new String[]{"文字", "图片", "文档"},
+                new int[]{R.drawable.ic_text, R.drawable.ic_picture, R.drawable.ic_document}, false, true);
         ui.add(body, tabs.row, 18);
 
         textCard = card();
-        mode = ui.new Segment("排版格式", new String[]{"纯文本", "Markdown", "LaTeX"}, null, false, false);
-        ui.add(textCard, mode.row, 0);
-        divider(textCard, 6);
         input = new EditText(ui.context) {
             @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
                 if (canScrollVertically(-1) || canScrollVertically(1)) {
@@ -102,7 +102,7 @@ final class Editor {
         input.setTextSize(18);
         input.setMinLines(3);
         input.setMaxLines(6);
-        input.setHint("写下想打印的内容…");
+        input.setHint("输入文字、Markdown 或 LaTeX 公式…");
         input.setHintTextColor(ui.color(R.color.hint));
         input.setTextColor(ui.color(R.color.ink));
         input.setBackground(null);
@@ -111,6 +111,10 @@ final class Editor {
         input.setVerticalScrollBarEnabled(true);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         ui.add(textCard, input, 0);
+        styled = check("以 Markdown 格式打印");
+        styled.setVisibility(View.GONE);
+        styled.setChecked(true);
+        ui.add(textCard, styled, 0);
         LinearLayout tools = ui.box(false);
         sample = ui.button("", 14);
         ui.pad(sample, 5, 0);
@@ -171,6 +175,42 @@ final class Editor {
         ui.add(body, imageCard, 14);
         imageCard.setVisibility(View.GONE);
 
+        docCard = card();
+        pickDoc = ui.button("", 16);
+        pickDoc.setBackground(ui.ripple(ui.color(R.color.tint), 14));
+        pickDoc.setMinHeight(ui.dp(60));
+        ui.add(docCard, pickDoc, 2);
+        docTitle = ui.label("", 15, R.color.ink, true);
+        docTitle.setSingleLine(true);
+        docTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        ui.pad(docTitle, 10, 0);
+        ui.add(docCard, docTitle, 12);
+        docHint = ui.label("", 13, R.color.dim, false);
+        ui.pad(docHint, 10, 4);
+        ui.add(docCard, docHint, 4);
+        docOptions = ui.box(true);
+        pdfStyle = ui.new Segment("PDF 处理", new String[]{"清晰文字", "图文混合"}, null, false, false);
+        wordSize = ui.new Segment("Word 字号", new String[]{"小", "标准", "大"}, null, false, false);
+        wordSize.choose(1);
+        ui.add(docOptions, pdfStyle.row, 4);
+        ui.add(docOptions, wordSize.row, 4);
+        divider(docOptions, 8);
+        LinearLayout pager = ui.box(false);
+        previous = ui.button("上一页", 14);
+        page = ui.button("", 14);
+        next = ui.button("下一页", 14);
+        ui.pad(previous, 8, 0);
+        ui.pad(next, 8, 0);
+        pager.addView(previous);
+        pager.addView(page, Ui.fill());
+        pager.addView(next);
+        ui.add(docOptions, pager, 4);
+        allPages = check("打印全部页面");
+        ui.add(docOptions, allPages, 0);
+        ui.add(docCard, docOptions, 0);
+        ui.add(body, docCard, 14);
+        docCard.setVisibility(View.GONE);
+
         LinearLayout previewHeading = ui.box(false);
         TextView heading = ui.label("打印预览", 17, R.color.ink, true);
         heading.setAccessibilityHeading(true);
@@ -196,6 +236,35 @@ final class Editor {
         column.addView(footer, MATCH_PARENT, WRAP_CONTENT);
     }
 
+    private CheckBox check(String label) {
+        CheckBox box = new CheckBox(ui.context);
+        box.setText(label);
+        box.setTextColor(ui.color(R.color.ink));
+        box.setTextSize(15);
+        box.setMinimumHeight(ui.dp(48));
+        return box;
+    }
+
+    void document(String name, boolean pdf, int index, int pages) {
+        boolean open = name != null;
+        ui.caption(pickDoc, open ? "更换文档" : "选择文档", R.drawable.ic_document, 21,
+                ui.color(R.color.accent));
+        docTitle.setText(open ? name : "PDF 和 Word 文档");
+        docHint.setText(!open ? "支持 .pdf、.docx 和 .doc，可预览并按页打印。"
+                : pdf ? "保留原版面，按纸宽缩放。小字建议先试印一页。"
+                : "仅提取正文并按纸宽分页，不含图片和原版式。");
+        docOptions.setVisibility(open ? View.VISIBLE : View.GONE);
+        pdfStyle.row.setVisibility(pdf ? View.VISIBLE : View.GONE);
+        wordSize.row.setVisibility(pdf ? View.GONE : View.VISIBLE);
+        previous.setEnabled(index > 0);
+        previous.setAlpha(index > 0 ? 1 : .36f);
+        next.setEnabled(index + 1 < pages);
+        next.setAlpha(index + 1 < pages ? 1 : .36f);
+        page.setText(pages == 0 ? "读取中…" : "第 " + (index + 1) + " / " + pages + " 页");
+        page.setEnabled(pages > 1);
+        allPages.setVisibility(pages > 1 ? View.VISIBLE : View.GONE);
+    }
+
     private LinearLayout card() {
         LinearLayout c = ui.box(true);
         c.setBackground(ui.round(ui.color(R.color.card), 22));
@@ -212,9 +281,10 @@ final class Editor {
         parent.addView(line, lp);
     }
 
-    void updateInput(boolean image, boolean hasImage) {
-        textCard.setVisibility(image ? View.GONE : View.VISIBLE);
-        imageCard.setVisibility(image ? View.VISIBLE : View.GONE);
+    void updateInput(boolean hasImage) {
+        textCard.setVisibility(tabs.selected == 0 ? View.VISIBLE : View.GONE);
+        imageCard.setVisibility(tabs.selected == 1 ? View.VISIBLE : View.GONE);
+        docCard.setVisibility(tabs.selected == 2 ? View.VISIBLE : View.GONE);
         boolean empty = input.length() == 0;
         ui.caption(sample, empty ? "插入示例" : "清空", empty ? R.drawable.ic_spark : R.drawable.ic_trash,
                 17, ui.color(empty ? R.color.accent : R.color.dim));
@@ -226,11 +296,6 @@ final class Editor {
     void showFormat(String fontName) {
         font.setText(fontName);
         font.setContentDescription("打印字体，" + fontName);
-        input.setHint(switch (mode.selected) {
-            case PaperText.MARKDOWN -> "# 标题、**粗体** 和 $x^2$";
-            case PaperText.LATEX -> "输入公式，如 \\frac{a}{b}";
-            default -> "写下想打印的内容…";
-        });
     }
 
     void message(String text, boolean error) {
@@ -243,7 +308,7 @@ final class Editor {
         boolean enabled = ready || printing;
         print.setEnabled(enabled);
         int bg = ui.color(printing ? R.color.tint : ready ? R.color.button : R.color.disabled);
-        int tint = printing ? ui.color(R.color.accent) : ready ? Color.WHITE : ui.color(R.color.on_disabled);
+        int tint = printing ? ui.color(R.color.accent) : ready ? ui.color(R.color.on_button) : ui.color(R.color.on_disabled);
         print.setBackground(ui.ripple(bg, 20));
         ui.caption(print, title, printing ? R.drawable.ic_stop : R.drawable.ic_print, 22, tint);
     }

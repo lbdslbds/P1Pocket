@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import shlex
+from fixtures import documents
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -130,7 +131,9 @@ assert shell("getprop", "ro.build.version.sdk").strip() == "36"
 print(shell("am", "start", "-W", "-n", f"{PKG}/.MainActivity"))
 time.sleep(3)
 start = snapshot("home")
+style = "以 Markdown 格式打印"
 assert find(start, "打印").get("enabled") == "false"
+assert not any(n.get("text") in (style, "纯文本", "LaTeX", "Markdown") for n in start.iter("node"))
 for control in ["插入示例", "居中", "选择打印机", "文字", "打印"]:
     bounds = find(start, control).get("bounds")
     _, top, _, bottom = map(int, re.findall(r"\d+", bounds))
@@ -139,6 +142,7 @@ memory("idle")
 tap(start, "插入示例")
 sample = snapshot("sample")
 assert find(sample, "打印").get("enabled") == "true"
+assert not any(n.get("text") == style for n in sample.iter("node"))
 memory("text")
 tap(sample, "居中")
 center = snapshot("center")
@@ -165,9 +169,17 @@ line = snapshot("line")
 assert find(line, "线稿黑白").get("selected") == "true"
 assert find(line, "打印").get("enabled") == "true"
 
-share_text("text/markdown", "# Formula\n**Triangle** &amp; area\n$a^2+b^2=c^2$\n\n$$A=\\frac{ab}{2}$$")
+share_text("text/plain", "# Formula\n**Triangle** &amp; area\n$a^2+b^2=c^2$\n\n$$A=\\frac{ab}{2}$$")
 md = snapshot("markdown")
-assert find(md, "Markdown").get("selected") == "true"
+assert find(md, style).get("checked") == "true"
+tap(md, style)
+raw_md = snapshot("markdown-literal")
+assert find(raw_md, style).get("checked") == "false"
+assert find(raw_md, "打印").get("enabled") == "true"
+assert any("# Formula" in n.get("text", "") for n in raw_md.iter("node"))
+tap(raw_md, style)
+md = snapshot("markdown-restored")
+assert find(md, style).get("checked") == "true"
 assert find(md, "打印").get("enabled") == "true"
 memory("markdown")
 tap(md, "打印字体，黑体")
@@ -177,16 +189,16 @@ mono = snapshot("monospace")
 find(mono, "打印字体，等宽")
 assert find(mono, "打印").get("enabled") == "true"
 
-share_text("application/x-tex", r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}")
+share_text("text/plain", r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}")
 tex = snapshot("latex")
-assert find(tex, "LaTeX").get("selected") == "true"
+assert find(tex, style).get("checked") == "true"
 assert find(tex, "打印").get("enabled") == "true"
 memory("latex")
-tap(tex, "纯文本")
+tap(tex, style)
 plain = snapshot("literal")
-assert find(plain, "纯文本").get("selected") == "true"
+assert find(plain, style).get("checked") == "false"
 assert find(plain, "打印").get("enabled") == "true"
-assert find(tex, "LaTeX").get("selected") != find(plain, "LaTeX").get("selected")
+assert find(tex, style).get("checked") != find(plain, style).get("checked")
 share_text("text/x-tex", r"\frac{1}")
 bad = snapshot("invalid")
 assert find(bad, "打印").get("enabled") == "false"
@@ -194,7 +206,7 @@ assert any("公式第" in n.get("text", "") for n in bad.iter("node"))
 
 prepare_downloads()
 note = open_example(bad, "md")
-assert find(note, "Markdown").get("selected") == "true"
+assert find(note, style).get("checked") == "true"
 assert any("数学笔记" in n.get("text", "") for n in note.iter("node"))
 tap(note, "打印字体，黑体")
 tap(snapshot("choose-local-font"), "选择本地字体（TTF / OTF）")
@@ -203,6 +215,39 @@ find(custom, "打印字体，自选")
 assert find(custom, "打印").get("enabled") == "true"
 memory("custom")
 equation = open_example(custom, "tex")
-assert find(equation, "LaTeX").get("selected") == "true"
+assert find(equation, style).get("checked") == "true"
 find(equation, "打印字体，自选")
+for example in documents(OUT):
+    remote = "/sdcard/Download/" + example.name
+    subprocess.run(["adb", "push", str(example), remote], check=True, timeout=15)
+    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + remote)
+tap(equation, "文档")
+docs = snapshot("documents")
+tap(docs, "选择文档")
+pdf = pick_download("pdf")
+assert find(pdf, "打印第 1 页").get("enabled") == "true"
+find(pdf, "第 1 / 2 页")
+assert any("384 × 440" in n.get("text", "") for n in pdf.iter("node"))
+memory("pdf")
+tap(pdf, "下一页")
+second = snapshot("pdf2")
+assert find(second, "打印第 2 页").get("enabled") == "true"
+tap(second, "打印全部页面")
+all_pages = snapshot("pdf-all")
+tap(all_pages, "打印全部 2 页")
+confirm = snapshot("confirm-all")
+find(confirm, "全部打印")
+tap(confirm, "取消")
+tap(all_pages, "更换文档")
+word = pick_download("docx")
+assert find(word, "打印第 1 页").get("enabled") == "true"
+memory("docx")
+tap(word, "下一页")
+second = snapshot("word2")
+assert find(second, "打印第 2 页").get("enabled") == "true"
+tap(second, "更换文档")
+legacy = pick_download("doc")
+assert find(legacy, "打印").get("enabled") == "true"
+tap(legacy, "文字")
+assert find(snapshot("text-after-doc"), style).get("checked") == "true"
 print("Android 16 release smoke test passed")

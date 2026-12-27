@@ -86,6 +86,30 @@ public class P1Test {
         assertFalse(p.opened);
     }
 
+    @Test public void batchSkipsBlankSheetsAndOnlyOpensOnce() throws Exception {
+        Printer p = new Printer();
+        Raster filled = new Raster(32);
+        filled.bits[0] = 1;
+        List<Integer> totals = new ArrayList<>();
+        P1.pages(p, 3, i -> i == 1 ? new Raster(12) : filled,
+                (i, n) -> totals.add((i * 100 + n) / 3));
+        assertEquals(List.of(0, 33, 66, 66, 100), totals);
+        assertEquals(6, p.frames.size());
+        assertEquals(1, p.frames.stream().filter(f -> f[1] == 24).count());
+        assertEquals(2, p.frames.stream().filter(f -> f[1] == 26).count());
+    }
+
+    @Test public void batchCancellationNeverLoadsNextPage() {
+        Printer p = new Printer();
+        Raster filled = new Raster(50);
+        filled.bits[0] = 1;
+        assertThrows(InterruptedException.class, () -> P1.pages(p, 2, i -> {
+            assertEquals(0, i);
+            return filled;
+        }, (i, n) -> { if (n > 0) Thread.currentThread().interrupt(); }));
+        assertEquals(3, p.frames.size());
+    }
+
     @Test public void cancellationNeverRetriesOrFeeds() {
         Printer p = new Printer();
         Raster sheet = new Raster(48);

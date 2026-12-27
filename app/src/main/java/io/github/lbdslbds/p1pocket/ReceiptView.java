@@ -81,7 +81,7 @@ final class ReceiptView extends View {
             int x = getWidth() / 2, y = (int) paper.top + ui.dp(14);
             cat.setBounds(x - ui.dp(69), y, x + ui.dp(69), y + ui.dp(66));
             cat.draw(canvas);
-            paint.setColor(0xFF726C86);
+            paint.setColor(ui.color(R.color.paper_hint));
             paint.setTextSize(ui.dp(14));
             paint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(hint, x, paper.top + ui.dp(106), paint);

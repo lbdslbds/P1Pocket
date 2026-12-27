@@ -42,11 +42,11 @@ final class Typeset {
     }
 
     static StaticLayout layout(String source, int mode, int size, int width, Typeface font,
-                               Layout.Alignment alignment) {
+                               Layout.Alignment alignment, Node markdown) {
         Typeset page = new Typeset(size, width, font);
         CharSequence value = source;
         if (mode == PaperText.MARKDOWN) {
-            page.blocks(Markdown.parse(source), 0, "");
+            page.blocks(markdown, 0, "");
             value = page.out;
         } else if (mode == PaperText.LATEX) {
             page.object(new Equation(source, size, width, font));
@@ -55,7 +55,7 @@ final class Typeset {
         return lines(value, size, width, font, alignment);
     }
 
-    private static StaticLayout lines(CharSequence value, int size, int width, Typeface font,
+    static StaticLayout lines(CharSequence value, int size, int width, Typeface font,
                                       Layout.Alignment alignment) {
         TextPaint brush = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         brush.setTextSize(size);

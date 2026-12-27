@@ -1,20 +1,21 @@
 <resources>
-    <color name="bg">#17161F</color>
-    <color name="card">#252430</color>
-    <color name="soft">#322F40</color>
-    <color name="line">#393648</color>
-    <color name="ink">#F5F2FF</color>
-    <color name="dim">#C1BBD3</color>
-    <color name="hint">#A9A3BD</color>
-    <color name="accent">#C3B4FF</color>
-    <color name="tint">#393054</color>
-    <color name="mat">#2E2B40</color>
-    <color name="dot">#46405E</color>
-    <color name="slot">#14121C</color>
-    <color name="disabled">#343044</color>
-    <color name="on_disabled">#B5ACC8</color>
-    <color name="button">#7056DC</color>
-    <color name="error">#FF9EA9</color>
+    <color name="bg">@android:color/system_surface_dark</color>
+    <color name="card">@android:color/system_surface_container_dark</color>
+    <color name="soft">@android:color/system_surface_container_high_dark</color>
+    <color name="line">@android:color/system_outline_variant_dark</color>
+    <color name="ink">@android:color/system_on_surface_dark</color>
+    <color name="dim">@android:color/system_on_surface_variant_dark</color>
+    <color name="hint">@android:color/system_outline_dark</color>
+    <color name="accent">@android:color/system_primary_dark</color>
+    <color name="tint">@android:color/system_primary_container_dark</color>
+    <color name="mat">@android:color/system_surface_container_high_dark</color>
+    <color name="dot">@android:color/system_outline_variant_dark</color>
+    <color name="slot">@android:color/system_outline_dark</color>
+    <color name="disabled">@android:color/system_surface_container_highest_dark</color>
+    <color name="on_disabled">@android:color/system_on_surface_variant_dark</color>
+    <color name="button">@android:color/system_primary_dark</color>
+    <color name="on_button">@android:color/system_on_primary_dark</color>
+    <color name="error">@android:color/system_error_dark</color>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowBackground">@color/bg</item>

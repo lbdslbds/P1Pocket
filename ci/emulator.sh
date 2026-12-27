@@ -43,5 +43,12 @@ timeout 20 adb shell wm size 1080x2340
 timeout 20 adb shell wm density 420
 timeout 60 adb install -r dist/P1Pocket.apk
 timeout 20 adb shell input keyevent 82
-timeout 330 python3 -u ci/smoke.py
+timeout 390 python3 -u ci/smoke.py
+timeout 45 adb install -r app/build/outputs/apk/debug/app-debug.apk
+timeout 45 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+debug=io.github.lbdslbds.p1pocket.debug
+adb shell pm grant "$debug" android.permission.BLUETOOTH_CONNECT
+adb shell pm grant "$debug" android.permission.POST_NOTIFICATIONS
+timeout 70 adb shell am instrument -w "$debug.test/io.github.lbdslbds.p1pocket.PrintProbe" | tee check/progress.txt
+grep -q "P1 progress test passed" check/progress.txt
 grep -h 'TOTAL PSS:' check/memory-*.txt | tee -a "$GITHUB_STEP_SUMMARY"

@@ -34,8 +34,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-public final class MainActivity extends Activity {
-    private static final int PHOTO = 1, NEARBY = 2, DOCUMENT = 3, FONT = 4;
+public final class MainActivity extends Activity implements PrintJobService.Listener {
+    private static final int PHOTO = 1, NEARBY = 2, DOCUMENT = 3, FONT = 4,
+            BOOK = 5, NOTIFY = 6, RESTORE = 7;
     private static final int[] SIZES = {22, 30, 42};
     private static final Layout.Alignment[] ALIGNMENTS = {Layout.Alignment.ALIGN_NORMAL,
             Layout.Alignment.ALIGN_CENTER, Layout.Alignment.ALIGN_OPPOSITE};
@@ -53,9 +54,10 @@ public final class MainActivity extends Activity {
     private Raster sheet;
     private PrinterPicker.Target target;
     private PrinterPicker picker;
-    private P1.Link active;
-    private Thread job;
-    private boolean cancelling;
+    private int sourceHint, pageIndex, pageCount;
+    private Uri bookUri, restoreBook;
+    private PaperBook book;
+    private boolean printing, requestingNotice;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -72,7 +74,14 @@ public final class MainActivity extends Activity {
         setContentView(editor.root);
         if (state != null) {
             editor.input.setText(state.getString("text", ""));
-            editor.mode.choose(state.getInt("mode"));
+            sourceHint = state.getInt("sourceHint");
+            editor.styled.setChecked(state.getBoolean("styled", true));
+            restoreBook = state.getParcelable("book", Uri.class);
+            pageIndex = state.getInt("page");
+            editor.pdfStyle.choose(state.getInt("pdfStyle"));
+            editor.wordSize.choose(state.getInt("wordSize", 1));
+            editor.allPages.setChecked(state.getBoolean("all"));
+            requestingNotice = state.getBoolean("requestingNotice");
             fontIndex = state.getInt("fontIndex");
             typeface = PrintFiles.system(fontIndex);
             fontSource = state.getParcelable("fontSource", Uri.class);
@@ -88,22 +97,27 @@ public final class MainActivity extends Activity {
         bind();
         showTarget();
         editor.showFormat(PrintFiles.NAMES[fontIndex]);
-        if (sharedDocument != null) load(sharedDocument, false);
-        else if (fontSource != null) load(fontSource, true);
+        if (sharedDocument != null) load(sharedDocument, DOCUMENT);
+        else if (fontSource != null) load(fontSource, FONT);
         else {
-            refresh();
+            restoreOrRefresh();
             if (oversizedShare) editor.message(PaperText.tooLong().getMessage(), true);
         }
     }
 
     private void importShare(Intent intent) {
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && "content".equals(intent.getScheme())) {
+            sharedDocument = intent.getData();
+            editor.tabs.choose(2);
+            return;
+        }
         if (!Intent.ACTION_SEND.equals(intent.getAction()) || intent.getType() == null) return;
         if (intent.getType().startsWith("image/")) {
             Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
             if (uri != null && "content".equals(uri.getScheme())) image = uri;
             editor.tabs.choose(1);
         } else {
-            editor.mode.choose(PaperText.format("", intent.getType(), PaperText.PLAIN));
+            sourceHint = PaperText.format("", intent.getType(), PaperText.PLAIN);
             CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
             if (uri != null && "content".equals(uri.getScheme())) sharedDocument = uri;
@@ -116,11 +130,7 @@ public final class MainActivity extends Activity {
         editor.device.setOnClickListener(v -> bluetooth(true));
         editor.sample.setOnClickListener(v -> {
             if (editor.input.length() == 0) {
-                editor.input.setText(switch (editor.mode.selected) {
-                    case PaperText.MARKDOWN -> "# 数学笔记\n**直角三角形**\n- 两直角边为 $a,b$\n\n$$c=\\sqrt{a^2+b^2}$$";
-                    case PaperText.LATEX -> "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}";
-                    default -> getString(R.string.example);
-                });
+                editor.input.setText(getString(R.string.example));
                 editor.input.setSelection(editor.input.length());
             } else {
                 new AlertDialog.Builder(this).setMessage("清空当前文字？")
@@ -129,11 +139,18 @@ public final class MainActivity extends Activity {
                         .show();
             }
         });
-        editor.mode.onChange = () -> {
-            hideKeyboard();
-            editor.showFormat(PrintFiles.NAMES[fontIndex]);
+        editor.styled.setOnClickListener(v -> refresh());
+        editor.pickDoc.setOnClickListener(v -> chooseFile(BOOK));
+        editor.previous.setOnClickListener(v -> goTo(pageIndex - 1));
+        editor.next.setOnClickListener(v -> goTo(pageIndex + 1));
+        editor.page.setOnClickListener(v -> jump());
+        editor.pdfStyle.onChange = this::refresh;
+        editor.wordSize.onChange = () -> {
+            pageIndex = pageCount = 0;
+            editor.allPages.setChecked(false);
             refresh();
         };
+        editor.allPages.setOnClickListener(v -> updatePrint());
         editor.open.setOnClickListener(v -> {
             if (editor.input.length() == 0) chooseFile(DOCUMENT);
             else new AlertDialog.Builder(this).setMessage("打开文件将替换当前输入的内容。")
@@ -146,7 +163,13 @@ public final class MainActivity extends Activity {
         editor.input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable s) { refresh(); }
+            @Override public void afterTextChanged(Editable s) {
+                if (s.length() == 0) {
+                    sourceHint = PaperText.PLAIN;
+                    editor.styled.setChecked(true);
+                }
+                refresh();
+            }
         });
         editor.select.setOnClickListener(v -> {
             try {
@@ -164,9 +187,50 @@ public final class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
         editor.print.setOnClickListener(v -> {
-            if (active != null) cancel();
-            else if (sheet != null) bluetooth(target == null);
+            if (PrintJobService.busy()) PrintJobService.cancel();
+            else if (sheet != null && all()) {
+                new AlertDialog.Builder(this).setTitle("连续打印 " + pageCount + " 页？")
+                        .setMessage("从第一页开始，跳过空白页。请确认纸卷余量。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("全部打印", (d, which) -> bluetooth(target == null)).show();
+            } else if (sheet != null) bluetooth(target == null);
         });
+    }
+
+    private boolean all() {
+        return editor.tabs.selected == 2 && pageCount > 1 && editor.allPages.isChecked();
+    }
+
+    private void updatePrint() {
+        if (PrintJobService.busy() || importing) return;
+        boolean enabled = sheet != null && (sheet.hasInk() || all());
+        editor.printButton(enabled, false, all() ? "打印全部 " + pageCount + " 页"
+                : editor.tabs.selected == 2 && pageCount > 1 ? "打印第 " + (pageIndex + 1) + " 页" : "打印");
+    }
+
+    private void goTo(int index) {
+        if (index >= 0 && index < pageCount && index != pageIndex) {
+            pageIndex = index;
+            refresh();
+        }
+    }
+
+    private void jump() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setHint("1 – " + pageCount);
+        AlertDialog prompt = new AlertDialog.Builder(this).setTitle("跳到指定页")
+                .setView(input).setPositiveButton("确定", null).setNegativeButton("取消", null).create();
+        prompt.setOnShowListener(d -> prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int n = 0;
+            try { n = Integer.parseInt(input.getText().toString()); } catch (NumberFormatException ignored) { }
+            if (n < 1 || n > pageCount) input.setError("请输入 1 至 " + pageCount);
+            else {
+                goTo(n - 1);
+                prompt.dismiss();
+            }
+        }));
+        prompt.show();
     }
 
     private void chooseFile(int request) {
@@ -176,7 +240,8 @@ public final class MainActivity extends Activity {
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         try {
             startActivityForResult(Intent.createChooser(pick,
-                    request == FONT ? "选择本地 TTF 或 OTF 字体" : "选择 TXT、MD 或 TEX 文件"), request);
+                    request == FONT ? "选择本地 TTF 或 OTF 字体" :
+                            request == BOOK ? "选择 PDF 或 Word 文档" : "选择文本或文档"), request);
         } catch (ActivityNotFoundException e) {
             editor.message("未找到系统文件选择器", true);
         }
@@ -206,28 +271,46 @@ public final class MainActivity extends Activity {
                 }).setNegativeButton("取消", null).show();
     }
 
-    private void load(Uri uri, boolean font) {
-        if (active != null || importing || !"content".equals(uri.getScheme())) return;
+    private void load(Uri uri, int request) {
+        if (importing || !"content".equals(uri.getScheme())) return;
+        boolean font = request == FONT;
         importing = true;
         int version = ++generation;
         if (pending != null) pending.cancel(true);
         editing(false);
-        editor.printButton(false, false, "正在读取…");
-        int mode = editor.mode.selected;
+        if (!PrintJobService.busy()) editor.printButton(false, false, "正在读取…");
         renderer.execute(() -> {
             try {
                 Typeface chosen = font ? PrintFiles.loadFont(getContentResolver(), uri) : null;
-                PrintFiles.Document doc = font ? null : PrintFiles.read(getContentResolver(), uri, mode);
+                String name = font ? "" : PrintFiles.name(getContentResolver(), uri);
+                PaperBook opened = font ? null : PaperBook.open(getApplicationContext(), uri, name,
+                        getContentResolver().getType(uri));
+                if (opened == null && (request == BOOK || request == RESTORE)) {
+                    throw new PaperText.Problem("请选择 PDF、DOCX 或 DOC 文档");
+                }
+                PrintFiles.Document doc = font || opened != null ? null
+                        : PrintFiles.read(getContentResolver(), uri, name, PaperText.PLAIN);
                 runOnUiThread(() -> {
                     if (version != generation) return;
                     if (font) {
                         fontIndex = PrintFiles.CUSTOM;
                         fontSource = uri;
                         typeface = chosen;
+                    } else if (opened != null) {
+                        book = opened;
+                        bookUri = uri;
+                        pageCount = 0;
+                        if (request != RESTORE) {
+                            pageIndex = 0;
+                            editor.allPages.setChecked(false);
+                            editor.tabs.choose(2);
+                        }
                     } else {
-                        editor.mode.choose(doc.mode());
+                        editor.styled.setChecked(true);
+                        sourceHint = doc.mode();
                         editor.input.setText(doc.text());
                         editor.input.setSelection(0);
+                        editor.tabs.choose(0);
                     }
                     loaded();
                 });
@@ -240,7 +323,7 @@ public final class MainActivity extends Activity {
                     }
                     loaded();
                     editor.message(e instanceof PaperText.Problem ? e.getMessage() :
-                            (font ? "无法读取字体，请选择本地 TTF 或 OTF 文件" : "无法读取，请选择 UTF-8 文本文件"), true);
+                            (font ? "无法读取字体，请选择本地 TTF 或 OTF 文件" : "无法读取文档，请检查文件或重新选择"), true);
                 });
             }
         });
@@ -248,9 +331,17 @@ public final class MainActivity extends Activity {
 
     private void loaded() {
         importing = false;
-        editing(true);
+        editing(!PrintJobService.busy());
         editor.showFormat(PrintFiles.NAMES[fontIndex]);
-        refresh();
+        restoreOrRefresh();
+    }
+
+    private void restoreOrRefresh() {
+        if (restoreBook != null) {
+            Uri uri = restoreBook;
+            restoreBook = null;
+            load(uri, RESTORE);
+        } else refresh();
     }
 
     private void hideKeyboard() {
@@ -259,50 +350,80 @@ public final class MainActivity extends Activity {
         editor.input.clearFocus();
     }
 
+    private int bookStyle() {
+        return book != null && book.pdf() ? editor.pdfStyle.selected : editor.wordSize.selected;
+    }
+
+    private void documentInfo() {
+        editor.document(book == null ? null : book.title, book != null && book.pdf(), pageIndex, pageCount);
+    }
+
     private void refresh() {
         if (importing) return;
         int version = ++generation;
         if (pending != null) pending.cancel(true);
         sheet = null;
-        editor.printButton(false, false, "打印");
-        editor.message("", false);
         boolean picture = editor.tabs.selected == 1;
-        editor.updateInput(picture, image != null);
+        boolean document = editor.tabs.selected == 2;
+        editor.updateInput(image != null);
+        documentInfo();
+        if (PrintJobService.busy()) return;
+        updatePrint();
+        editor.message("", false);
         String value = editor.input.getText().toString();
         Uri source = image;
-        if (picture ? source == null : value.trim().isEmpty()) {
-            editor.receipt.show(null, picture ? "选一张图片看看效果" : "输入文字后自动预览");
+        PaperBook open = book;
+        if (picture ? source == null : document ? open == null : value.trim().isEmpty()) {
+            if (!picture && !document) editor.styled.setVisibility(View.GONE);
+            editor.receipt.show(null, picture ? "选一张图片看看效果"
+                    : document ? "选择文档后按页预览" : "输入文字后自动预览");
             return;
         }
         int size = SIZES[editor.size.selected];
-        int mode = editor.mode.selected;
+        int hintMode = sourceHint;
+        boolean formatted = editor.styled.isChecked();
+        int number = pageIndex, style = bookStyle();
         Typeface selectedFont = typeface;
         Layout.Alignment align = ALIGNMENTS[editor.alignment.selected];
         boolean photo = editor.treatment.selected == 0;
         int threshold = editor.shade.getProgress() + 48;
-
+        if (document) editor.receipt.show(null, "正在排版…");
         pending = renderer.schedule(() -> {
             try {
-                Raster result = picture ? Renderer.image(getContentResolver(), source, photo, threshold)
-                        : Renderer.text(value, size, align, mode, selectedFont);
+                PaperBook.Page page = document ? open.read(getApplicationContext(), number, style) : null;
+                AutoFormat format = document || picture ? null : AutoFormat.detect(value, hintMode);
+                if (format != null) runOnUiThread(() -> {
+                    if (version == generation) {
+                        editor.styled.setVisibility(format.detected() ? View.VISIBLE : View.GONE);
+                    }
+                });
+                Raster result = document ? page.raster() : picture
+                        ? Renderer.image(getContentResolver(), source, photo, threshold)
+                        : Renderer.text(value, size, align, format, formatted, selectedFont);
                 boolean ink = result.hasInk();
                 Bitmap preview = Renderer.preview(result);
                 runOnUiThread(() -> {
-                    if (version != generation) return;
-                    sheet = ink ? result : null;
+                    if (version != generation || PrintJobService.busy()) return;
+                    if (document) {
+                        pageCount = page.count();
+                        documentInfo();
+                    }
+                    sheet = result;
                     editor.receipt.show(preview, "");
                     editor.details.setText(getString(R.string.dimensions, result.height,
                             Math.max(1, Math.round(result.height * 25.4f / 203))));
-                    if (!ink) editor.message("预览是空白的，请调整内容或深浅", true);
-                    editor.printButton(ink, false, "打印");
+                    if (!ink) editor.message(document ? "本页为空白，连续打印时将跳过"
+                            : "预览是空白的，请调整内容或深浅", true);
+                    updatePrint();
                 });
             } catch (InterruptedException cancelled) {
                 // A newer edit owns the preview.
             } catch (IOException | RuntimeException error) {
                 runOnUiThread(() -> {
-                    if (version != generation) return;
+                    if (version != generation || PrintJobService.busy()) return;
                     editor.receipt.show(null, "无法生成预览");
-                    String hint = picture ? "无法读取图片，请重新选择" : "无法排版，请检查格式或分段输入";
+                    String hint = document ? "无法读取页面，请先将文档保存到手机"
+                            : picture ? "无法读取图片，请重新选择" : "无法排版，请检查格式或分段输入";
                     if (error instanceof PaperText.Problem) hint = error.getMessage();
                     if (error instanceof IllegalArgumentException && error.getMessage() != null
                             && error.getMessage().startsWith("图片太长")) hint = "图片太长，请先裁剪再打印";
@@ -314,8 +435,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if ((code == FONT || code == DOCUMENT) && result == RESULT_OK
-                && data != null && data.getData() != null) load(data.getData(), code == FONT);
+        if ((code == FONT || code == DOCUMENT || code == BOOK) && result == RESULT_OK
+                && data != null && data.getData() != null) load(data.getData(), code);
         if (code == PHOTO && result == RESULT_OK && data != null && data.getData() != null
                 && "content".equals(data.getData().getScheme())) {
             image = data.getData();
@@ -348,7 +469,7 @@ public final class MainActivity extends Activity {
 
     @SuppressLint("MissingPermission")
     private void bluetooth(boolean choose) {
-        if (active != null) return;
+        if (PrintJobService.busy() || importing) return;
         hideKeyboard();
         BluetoothManager manager = getSystemService(BluetoothManager.class);
         BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
@@ -371,13 +492,35 @@ public final class MainActivity extends Activity {
             picker = new PrinterPicker(this, editor.ui, this::select, target != null);
             picker.show(adapter);
         } else if (sheet != null) {
+            SharedPreferences ui = getSharedPreferences("ui", MODE_PRIVATE);
+            if (!granted(Manifest.permission.POST_NOTIFICATIONS) && !ui.getBoolean("asked", false)) {
+                ui.edit().putBoolean("asked", true).apply();
+                requestingNotice = true;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY);
+                return;
+            }
             BluetoothDevice device = adapter.getRemoteDevice(target.address());
-            print(target.ble() ? new BleLink(this, device) : new ClassicLink(device), sheet);
+            P1.Link link = target.ble() ? new BleLink(this, device) : new ClassicLink(device);
+            Raster preview = sheet;
+            PaperBook document = book;
+            int style = bookStyle(), index = pageIndex;
+            int count = all() ? pageCount : 1;
+            android.content.Context app = getApplicationContext();
+            P1.Source pages = count == 1 ? i -> preview
+                    : i -> i == index ? preview : document.read(app, i, style).raster();
+            if (!PrintJobService.start(this, link, count, pages)) {
+                editor.message("无法启动打印任务，请返回应用后重试", true);
+            }
         }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == NOTIFY && requestingNotice) {
+            requestingNotice = false;
+            if (sheet != null) bluetooth(false);
+            return;
+        }
         if (code != NEARBY) return;
         if (granted(Manifest.permission.BLUETOOTH_CONNECT)
                 && granted(Manifest.permission.BLUETOOTH_SCAN)) {
@@ -400,59 +543,54 @@ public final class MainActivity extends Activity {
     private void editing(boolean enabled) {
         enable(editor.textCard, enabled);
         enable(editor.imageCard, enabled);
+        enable(editor.docCard, enabled);
         enable(editor.tabs.row, enabled);
         editor.device.setEnabled(enabled);
         editor.root.setKeepScreenOn(!enabled);
     }
 
-    private void print(P1.Link link, Raster snapshot) {
-        active = link;
-        cancelling = false;
-        editing(false);
-        editor.message("正在连接 " + target.name() + "…", false);
-        editor.printButton(true, true, "取消打印");
-        job = new Thread(() -> {
-            String outcome;
-            boolean success;
-            try (link) {
-                P1.print(link, snapshot, percent -> runOnUiThread(() -> {
-                    if (active == link && !cancelling) editor.message(
-                            percent == 100 ? "正在送纸…" : "正在发送  " + percent + "%", false);
-                }));
-                success = true;
-                outcome = "已发送，请查看喵喵机出纸情况";
-            } catch (IOException | RuntimeException | InterruptedException error) {
-                success = false;
-                outcome = "发送中断，请检查蓝牙、纸张或切换连接方式。重试前请先检查出纸。";
-            }
-            String text = outcome;
-            boolean ok = success;
-            runOnUiThread(() -> {
-                if (active != link) return;
-                active = null;
-                job = null;
-                editing(true);
-                editor.printButton(sheet != null, false, "打印");
-                editor.message(cancelling ? "已取消，已送出的部分仍可能打印" : text, !ok && !cancelling);
-                if (ok && !cancelling) editor.print.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-            });
-        }, "P1-print");
-        job.start();
+    @Override public void printing(String message, boolean stopping) {
+        if (!printing) {
+            printing = true;
+            editing(false);
+        }
+        editor.message(message, false);
+        editor.printButton(!stopping, !stopping, stopping ? "正在取消…" : "取消打印");
     }
 
-    private void cancel() {
-        if (job == null || cancelling) return;
-        cancelling = true;
-        editor.message("正在停止发送…", false);
-        job.interrupt();
-        P1.Link link = active;
-        new Thread(link::close, "P1-stop").start();
+    @Override public void finished(String message, boolean error, boolean cancelled) {
+        printing = false;
+        editing(!importing);
+        if (sheet == null) refresh();
+        else {
+            documentInfo();
+            updatePrint();
+        }
+        editor.message(message, error);
+        if (!error && !cancelled) editor.print.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        PrintJobService.observe(this);
+        if (printing && !PrintJobService.busy()) {
+            printing = false;
+            editing(!importing);
+            refresh();
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("text", editor.input.getText().toString());
-        out.putInt("mode", editor.mode.selected);
+        out.putInt("sourceHint", sourceHint);
+        out.putBoolean("styled", editor.styled.isChecked());
+        out.putParcelable("book", bookUri);
+        out.putInt("page", pageIndex);
+        out.putInt("wordSize", editor.wordSize.selected);
+        out.putInt("pdfStyle", editor.pdfStyle.selected);
+        out.putBoolean("all", editor.allPages.isChecked());
+        out.putBoolean("requestingNotice", requestingNotice);
         out.putInt("fontIndex", fontIndex);
         out.putParcelable("fontSource", fontSource);
         out.putInt("size", editor.size.selected);
@@ -468,14 +606,14 @@ public final class MainActivity extends Activity {
             picker.dismiss();
             picker = null;
         }
+        PrintJobService.detach(this);
         super.onStop();
     }
 
     @Override protected void onDestroy() {
         generation++;
         renderer.shutdownNow();
-        cancel();
-        active = null;
+        PrintJobService.detach(this);
         super.onDestroy();
     }
 }

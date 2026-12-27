@@ -38,13 +38,17 @@ final class PrintFiles {
 
     record Document(String text, int mode) { }
 
-    static Document read(ContentResolver resolver, Uri uri, int fallback) throws IOException {
+    static String name(ContentResolver resolver, Uri uri) {
         String name = "";
         try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
         } catch (IllegalArgumentException ignored) {
             // Some share providers expose only the stream and MIME type.
         }
+        return name == null ? "" : name;
+    }
+
+    static Document read(ContentResolver resolver, Uri uri, String name, int fallback) throws IOException {
         int mode = PaperText.format(name, resolver.getType(uri), fallback);
         try (InputStream stream = resolver.openInputStream(uri)) {
             if (stream == null) throw new IOException("没有文件内容");

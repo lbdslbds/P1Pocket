@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.function.IntConsumer;
+import java.util.function.BiConsumer;
 
 /** Paperang P1 serial framing, shared by RFCOMM and the BLE serial service. */
 final class P1 {
@@ -22,13 +23,45 @@ final class P1 {
 
     static void print(Link link, Raster sheet, IntConsumer progress)
             throws IOException, InterruptedException {
-        if (!sheet.hasInk()) throw new IOException("预览为空");
+        pages(link, 1, i -> sheet, (i, percent) -> progress.accept(percent));
+    }
+
+    interface Source {
+        Raster page(int index) throws IOException, InterruptedException;
+    }
+
+    static void pages(Link link, int count, Source source, BiConsumer<Integer, Integer> progress)
+            throws IOException, InterruptedException {
+        boolean connected = false;
+        for (int i = 0; i < count; i++) {
+            if (Thread.interrupted()) throw new InterruptedException();
+            Raster page = source.page(i);
+            if (Thread.interrupted()) throw new InterruptedException();
+            if (!page.hasInk()) {
+                progress.accept(i, 100);
+                continue;
+            }
+            if (!connected) {
+                connect(link);
+                connected = true;
+            }
+            int index = i;
+            send(link, page, percent -> progress.accept(index, percent));
+        }
+        if (!connected) throw new IOException("预览为空");
+    }
+
+    private static void connect(Link link) throws IOException, InterruptedException {
         link.open();
         byte[] value = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(INITIAL ^ SESSION).array();
         link.write(frame(SET_CRC, 0, INITIAL, value, 0, value.length));
         readReply(link);
         command(link, PAPER, (byte) 0);
+    }
+
+    private static void send(Link link, Raster sheet, IntConsumer progress)
+            throws IOException, InterruptedException {
         progress.accept(0);
         for (int p = 0; p < sheet.bits.length; p += CHUNK) {
             if (Thread.interrupted()) throw new InterruptedException();

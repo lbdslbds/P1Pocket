@@ -17,13 +17,19 @@ final class Renderer {
     private static final int PAD = 12;
     private static final int BAND = 64;
 
-    static Raster text(String value, int size, Layout.Alignment alignment, int mode, Typeface typeface)
+    static Raster text(String value, int size, Layout.Alignment alignment, AutoFormat detected,
+                       boolean styled, Typeface typeface)
             throws InterruptedException {
-        StaticLayout layout = Typeset.layout(value, mode, size, Raster.WIDTH - 2 * PAD, typeface, alignment);
+        StaticLayout layout = Typeset.layout(value, detected.chosen(styled), size, Raster.WIDTH - 2 * PAD,
+                typeface, alignment, detected.markdown());
         if (layout.getHeight() > Raster.MAX_HEIGHT - 2 * PAD) {
             throw new PaperText.Problem("排版后超过纸长上限，请缩小字号或分次打印");
         }
-        Raster sheet = new Raster(layout.getHeight() + 2 * PAD);
+        return textPage(layout, 0, layout.getHeight());
+    }
+
+    static Raster textPage(StaticLayout layout, int start, int end) throws InterruptedException {
+        Raster sheet = new Raster(end - start + 2 * PAD);
         Raster.Writer writer = new Raster.Writer(sheet, false, 164);
         int[] pixels = new int[Raster.WIDTH];
         Bitmap strip = Bitmap.createBitmap(Raster.WIDTH, BAND, Bitmap.Config.ARGB_8888);
@@ -33,7 +39,8 @@ final class Renderer {
                 if (Thread.interrupted()) throw new InterruptedException();
                 canvas.drawColor(Color.WHITE);
                 canvas.save();
-                canvas.translate(PAD, PAD - y);
+                canvas.translate(PAD, PAD - y - start);
+                canvas.clipRect(0, start, Raster.WIDTH - 2 * PAD, end);
                 layout.draw(canvas);
                 canvas.restore();
                 for (int line = 0; line < Math.min(BAND, sheet.height - y); line++) {

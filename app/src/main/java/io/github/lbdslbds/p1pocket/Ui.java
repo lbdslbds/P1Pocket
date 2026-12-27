@@ -56,7 +56,7 @@ final class Ui {
     }
 
     RippleDrawable ripple(int fill, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x266B53DA), round(fill, radius),
+        return new RippleDrawable(ColorStateList.valueOf((color(R.color.accent) & 0xFFFFFF) | 0x26000000), round(fill, radius),
                 round(Color.WHITE, radius));
     }
 
