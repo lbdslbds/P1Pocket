@@ -1,0 +1,6 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="22%">
+    <vector android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M4,23 L6,6 Q7,3 10,5 L19,11 Q24,10 29,11 L38,5 Q42,3 42,7 L44,23 L44,31 Q44,36 39,36 L37,36 L37,28 L11,28 L11,36 L9,36 Q4,36 4,31 Z M14,18 h4 v5 h-4Z M30,18 h4 v5 h-4Z M14,31 h20 v13 l-5,-3 -5,3 -5,-3 -5,3Z" />
+    </vector>
+</inset>

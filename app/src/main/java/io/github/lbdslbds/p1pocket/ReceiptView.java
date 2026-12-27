@@ -1,0 +1,90 @@
+package io.github.lbdslbds.p1pocket;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.view.View;
+
+/** Draw at paper aspect ratio without allocating a screen-sized bitmap. */
+final class ReceiptView extends View {
+    private final Ui ui;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF paper = new RectF();
+    private final Path edge = new Path();
+    private final Drawable cat;
+    private Bitmap preview;
+    private String hint = "";
+
+    ReceiptView(Ui ui) {
+        super(ui.context);
+        this.ui = ui;
+        cat = ui.context.getDrawable(R.drawable.sleep);
+        setBackground(ui.round(ui.color(R.color.mat), 22));
+        setClipToOutline(true);
+    }
+
+    void show(Bitmap bitmap, String label) {
+        preview = bitmap;
+        hint = label;
+        setContentDescription(bitmap == null ? label : "黑白打印预览，宽 384 点，高 " + bitmap.getHeight() + " 点");
+        requestLayout();
+        invalidate();
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getSize(widthSpec);
+        float pw = Math.max(1, Math.min(ui.dp(368), w - ui.dp(64)));
+        float h = preview == null ? ui.dp(138) : pw * preview.getHeight() / Raster.WIDTH;
+        float top = ui.dp(20);
+        paper.set((w - pw) / 2, top, (w + pw) / 2, top + h);
+        setMeasuredDimension(w, Math.round(paper.bottom) + ui.dp(29));
+        edge.reset();
+        edge.moveTo(paper.left, paper.top);
+        edge.lineTo(paper.left, paper.bottom);
+        int teeth = Math.max(1, Math.round(pw / ui.dp(10)));
+        for (int i = 0; i < teeth; i++) {
+            edge.lineTo(paper.left + (i + .5f) * pw / teeth, paper.bottom + ui.dp(4));
+            edge.lineTo(paper.left + (i + 1) * pw / teeth, paper.bottom);
+        }
+        edge.lineTo(paper.right, paper.top);
+        edge.close();
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        paint.setColor(ui.color(R.color.dot));
+        int gap = ui.dp(14);
+        for (int x = gap / 2; x < getWidth(); x += gap) {
+            for (int y = gap / 2; y < getHeight(); y += gap) {
+                if (!paper.contains(x, y)) canvas.drawCircle(x, y, ui.dp(.8f), paint);
+            }
+        }
+        paint.setColor(ui.color(R.color.slot));
+        int radius = ui.dp(4);
+        canvas.drawRoundRect(paper.left - ui.dp(10), paper.top - radius, paper.right + ui.dp(10),
+                paper.top + radius, radius, radius, paint);
+        canvas.save();
+        canvas.translate(0, ui.dp(3));
+        paint.setColor(0x170F0832);
+        canvas.drawPath(edge, paint);
+        canvas.restore();
+        paint.setColor(Color.WHITE);
+        canvas.drawPath(edge, paint);
+        if (preview != null) {
+            paint.setColor(Color.BLACK);
+            paint.setFilterBitmap(true);
+            canvas.drawBitmap(preview, null, paper, paint);
+        } else {
+            int x = getWidth() / 2, y = (int) paper.top + ui.dp(14);
+            cat.setBounds(x - ui.dp(69), y, x + ui.dp(69), y + ui.dp(66));
+            cat.draw(canvas);
+            paint.setColor(0xFF726C86);
+            paint.setTextSize(ui.dp(14));
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(hint, x, paper.top + ui.dp(106), paint);
+        }
+    }
+}

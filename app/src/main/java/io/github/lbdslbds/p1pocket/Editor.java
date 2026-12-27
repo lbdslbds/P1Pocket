@@ -1,0 +1,224 @@
+package io.github.lbdslbds.p1pocket;
+
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+
+/** All measurements are in dp except the printer's dot dimensions. */
+final class Editor {
+    static final int LIMIT = 1200;
+    final Ui ui;
+    final FrameLayout root;
+    final LinearLayout textCard, imageCard;
+    final Ui.Segment tabs, size, alignment, treatment;
+    final EditText input;
+    final SeekBar shade;
+    final TextView device, sample, count, select, details, status, print;
+    final ReceiptView receipt;
+
+    Editor(Ui ui) {
+        this.ui = ui;
+        root = new FrameLayout(ui.context);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        LinearLayout column = new LinearLayout(ui.context) {
+            @Override protected void onMeasure(int w, int h) {
+                int width = Math.min(ui.dp(620), MeasureSpec.getSize(w));
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), h);
+            }
+        };
+        column.setOrientation(LinearLayout.VERTICAL);
+        root.addView(column, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
+        ScrollView scroll = new ScrollView(ui.context);
+        scroll.setVerticalScrollBarEnabled(false);
+        column.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
+        LinearLayout body = ui.box(true);
+        ui.pad(body, 20, 12);
+        scroll.addView(body, MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout header = ui.box(false);
+        ImageView logo = new ImageView(ui.context);
+        logo.setImageResource(R.drawable.cat);
+        logo.setBackground(ui.round(ui.color(R.color.brand), 13));
+        ui.pad(logo, 3, 3);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(logo, ui.dp(40), ui.dp(40));
+        TextView title = ui.label(ui.context.getString(R.string.app_name), 25, R.color.ink, true);
+        title.setAccessibilityHeading(true);
+        title.setPaddingRelative(ui.dp(10), 0, 0, 0);
+        title.setSingleLine();
+        header.addView(title, Ui.fill());
+        device = ui.button("", 14);
+        device.setMaxWidth(ui.dp(160));
+        device.setEllipsize(TextUtils.TruncateAt.END);
+        device.setBackground(ui.ripple(ui.color(R.color.tint), 24));
+        device.setCompoundDrawablesRelative(ui.icon(R.drawable.ic_bluetooth, 19, ui.color(R.color.accent)),
+                null, ui.icon(R.drawable.ic_down, 16, ui.color(R.color.accent)), null);
+        device.setCompoundDrawablePadding(ui.dp(4));
+        ui.pad(device, 12, 0);
+        header.addView(device);
+        ui.add(body, header, 0);
+
+        tabs = ui.new Segment("打印内容", new String[]{"文字", "图片"},
+                new int[]{R.drawable.ic_text, R.drawable.ic_picture}, false, true);
+        ui.add(body, tabs.row, 18);
+
+        textCard = card();
+        input = new EditText(ui.context);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setTextSize(18);
+        input.setMinLines(3);
+        input.setMaxLines(6);
+        input.setHint("写下想打印的内容…");
+        input.setHintTextColor(ui.color(R.color.hint));
+        input.setTextColor(ui.color(R.color.ink));
+        input.setBackground(null);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(LIMIT)});
+        input.setPadding(ui.dp(9), ui.dp(10), ui.dp(9), 0);
+        input.setVerticalScrollBarEnabled(true);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setOnTouchListener((v, event) -> {
+            if (input.canScrollVertically(-1) || input.canScrollVertically(1)) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            return false;
+        });
+        ui.add(textCard, input, 0);
+        LinearLayout tools = ui.box(false);
+        sample = ui.button("", 14);
+        ui.pad(sample, 8, 0);
+        tools.addView(sample);
+        count = ui.label("", 13, R.color.dim, false);
+        count.setGravity(Gravity.END);
+        ui.pad(count, 10, 0);
+        tools.addView(count, Ui.fill());
+        ui.add(textCard, tools, 0);
+        divider(textCard, 0);
+        LinearLayout format = ui.box(false);
+        size = ui.new Segment("打印字号", new String[]{"小", "标准", "大"}, null, false, false);
+        size.choose(1);
+        alignment = ui.new Segment("文字对齐", new String[]{"左对齐", "居中", "右对齐"},
+                new int[]{R.drawable.ic_left, R.drawable.ic_center, R.drawable.ic_right}, true, false);
+        format.addView(size.row, Ui.fill());
+        View separator = new View(ui.context);
+        separator.setBackgroundColor(ui.color(R.color.line));
+        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(ui.dp(1), ui.dp(24));
+        line.setMargins(ui.dp(6), 0, ui.dp(6), 0);
+        format.addView(separator, line);
+        format.addView(alignment.row, Ui.fill());
+        ui.add(textCard, format, 8);
+        ui.add(body, textCard, 14);
+
+        imageCard = card();
+        select = ui.button("", 16);
+        select.setBackground(ui.ripple(ui.color(R.color.tint), 14));
+        select.setMinHeight(ui.dp(64));
+        ui.add(imageCard, select, 2);
+        treatment = ui.new Segment("图片处理", new String[]{"照片抖动", "线稿黑白"}, null, false, false);
+        ui.add(imageCard, treatment.row, 12);
+        divider(imageCard, 8);
+        LinearLayout adjust = ui.box(false);
+        ui.pad(adjust, 8, 0);
+        adjust.addView(ui.label("浅", 14, R.color.dim, true));
+        shade = new SeekBar(ui.context);
+        shade.setMax(160);
+        shade.setProgress(80);
+        shade.setContentDescription("黑白深浅");
+        shade.setProgressTintList(ColorStateList.valueOf(ui.color(R.color.accent)));
+        shade.setMinimumHeight(ui.dp(48));
+        adjust.addView(shade, Ui.fill());
+        adjust.addView(ui.label("深", 14, R.color.dim, true));
+        ui.add(imageCard, adjust, 4);
+        ui.add(body, imageCard, 14);
+        imageCard.setVisibility(View.GONE);
+
+        LinearLayout previewHeading = ui.box(false);
+        TextView heading = ui.label("打印预览", 17, R.color.ink, true);
+        heading.setAccessibilityHeading(true);
+        previewHeading.addView(heading, Ui.fill());
+        details = ui.label("", 13, R.color.dim, false);
+        details.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        previewHeading.addView(details);
+        ui.add(body, previewHeading, 22);
+        receipt = new ReceiptView(ui);
+        ui.add(body, receipt, 12);
+
+        LinearLayout footer = ui.box(true);
+        ui.pad(footer, 20, 12);
+        status = ui.label("", 14, R.color.dim, false);
+        status.setGravity(Gravity.CENTER);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setVisibility(View.GONE);
+        status.setPadding(0, 0, 0, ui.dp(10));
+        ui.add(footer, status, 0);
+        print = ui.button("打印", 17);
+        print.setMinHeight(ui.dp(56));
+        ui.add(footer, print, 0);
+        column.addView(footer, MATCH_PARENT, WRAP_CONTENT);
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = ui.box(true);
+        c.setBackground(ui.round(ui.color(R.color.card), 22));
+        c.setElevation(ui.dp(1));
+        ui.pad(c, 10, 10);
+        return c;
+    }
+
+    private void divider(LinearLayout parent, int top) {
+        View line = new View(ui.context);
+        line.setBackgroundColor(ui.color(R.color.line));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, Math.max(1, ui.dp(.8f)));
+        lp.setMargins(ui.dp(8), ui.dp(top), ui.dp(8), 0);
+        parent.addView(line, lp);
+    }
+
+    void updateInput(boolean image, boolean hasImage) {
+        textCard.setVisibility(image ? View.GONE : View.VISIBLE);
+        imageCard.setVisibility(image ? View.VISIBLE : View.GONE);
+        boolean empty = input.length() == 0;
+        ui.caption(sample, empty ? "插入示例" : "清空", empty ? R.drawable.ic_spark : R.drawable.ic_trash,
+                17, ui.color(empty ? R.color.accent : R.color.dim));
+        count.setText(input.length() + " / " + LIMIT);
+        ui.caption(select, hasImage ? "更换图片" : "选择图片", R.drawable.ic_picture, 22, ui.color(R.color.accent));
+        details.setText("P1  ·  57 mm  ·  203 dpi");
+    }
+
+    void message(String text, boolean error) {
+        status.setText(text);
+        status.setTextColor(ui.color(error ? R.color.error : R.color.dim));
+        status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    void printButton(boolean ready, boolean printing, String title) {
+        boolean enabled = ready || printing;
+        print.setEnabled(enabled);
+        int bg = ui.color(printing ? R.color.tint : ready ? R.color.button : R.color.disabled);
+        int tint = printing ? ui.color(R.color.accent) : ready ? Color.WHITE : ui.color(R.color.on_disabled);
+        print.setBackground(ui.ripple(bg, 20));
+        ui.caption(print, title, printing ? R.drawable.ic_stop : R.drawable.ic_print, 22, tint);
+    }
+}

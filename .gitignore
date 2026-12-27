@@ -1,0 +1,22 @@
+# Android Studio & Gradle
+.gradle/
+.idea/
+**/build/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+
+# Private signing material and local outputs
+.local/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+*.apk
+*.aab
+*.idsig
+*.dpapi
+.env*
