@@ -94,6 +94,8 @@ def pick_download(ext):
                     break
         elif "Files" in labels:
             tap(tree, "Files")
+        elif "更换文档" in labels and ext in ("docx", "doc") and step < 2:
+            tap(tree, "更换文档")
     raise AssertionError(f"Unable to select {filename} from the system file picker")
 
 
@@ -238,7 +240,10 @@ tap(all_pages, "打印全部 2 页")
 confirm = snapshot("confirm-all")
 find(confirm, "全部打印")
 tap(confirm, "取消")
-tap(all_pages, "更换文档")
+# Wait for input focus to return to the underlying window after dismissal.
+dismissed = snapshot("after-confirm")
+assert find(dismissed, "打印全部页面").get("checked") == "true"
+tap(dismissed, "更换文档")
 word = pick_download("docx")
 assert find(word, "打印第 1 页").get("enabled") == "true"
 memory("docx")

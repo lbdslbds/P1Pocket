@@ -39,6 +39,8 @@ final class Formula {
         for (int i = 0; i < tokens.length; i += 2) SYMBOL.put(tokens[i], tokens[i + 1]);
     }
 
+    static boolean knownSymbol(String command) { return SYMBOL.containsKey(command); }
+
     private final String source;
     private final Surface metrics;
     private int pos, depth;

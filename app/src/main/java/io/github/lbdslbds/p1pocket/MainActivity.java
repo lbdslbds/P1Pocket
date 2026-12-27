@@ -164,8 +164,8 @@ public final class MainActivity extends Activity implements PrintJobService.List
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) {
+                if (!importing) sourceHint = PaperText.PLAIN;
                 if (s.length() == 0) {
-                    sourceHint = PaperText.PLAIN;
                     editor.styled.setChecked(true);
                 }
                 refresh();

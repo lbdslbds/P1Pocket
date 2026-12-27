@@ -5,17 +5,28 @@ import org.commonmark.node.Paragraph;
 import org.commonmark.node.SoftLineBreak;
 import org.commonmark.node.Text;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Decide from the unmodified source. The user's literal option always wins. */
 record AutoFormat(int mode, Node markdown) {
+    private static final Pattern COMMAND = Pattern.compile("\\\\([A-Za-z]+)");
     private static final Pattern TEX = Pattern.compile(
-            "\\\\(?:frac|dfrac|tfrac|binom|sqrt|sum|prod|i*int|oint|lim|left|right|begin|"
-            + "alpha|beta|gamma|theta|lambda|pi|infty|times|pm|cdot|vec|hat|sin|cos|log|"
-            + "mathbf|mathrm|mathbb|boxed|overline)(?![A-Za-z])");
+            "frac|dfrac|tfrac|binom|sqrt|sum|prod|i{1,3}nt|oint|lim|left|right|begin|bigcup|bigcap|"
+            + "vec|hat|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|log|ln|lg|exp|liminf|limsup|"
+            + "mathbf|mathrm|mathbb|mathit|boxed|overline|underline|bar|text|textbf|operatorname");
     private static final Pattern POWER = Pattern.compile(
             "(?<![a-zA-Z0-9_])(?:[a-zA-Z]|[0-9]+|\\))\\^(?:\\{|[-0-9a-zA-Z])"
             + "|[a-zA-Z]_\\{[^}]+\\}|(?<!\\w)[a-zA-Z]_\\d+\\s*(?:[=+*/-]|$)");
+
+    private static boolean hasCommand(String text) {
+        Matcher names = COMMAND.matcher(text);
+        while (names.find()) {
+            String name = names.group(1);
+            if (Formula.knownSymbol(name) || TEX.matcher(name).matches()) return true;
+        }
+        return false;
+    }
 
     static AutoFormat detect(String value, int sourceHint) {
         if (value.isBlank()) return new AutoFormat(PaperText.PLAIN, null);
@@ -31,7 +42,7 @@ record AutoFormat(int mode, Node markdown) {
         }
         String raw = value.strip();
         boolean formula = !raw.contains("://") && !raw.matches("(?s)^[a-zA-Z]:\\\\.*")
-                && (TEX.matcher(raw).find() || (!raw.contains("\n") && POWER.matcher(raw).find()));
+                && (hasCommand(raw) || (!raw.contains("\n") && POWER.matcher(raw).find()));
         return new AutoFormat(formula ? PaperText.LATEX : PaperText.PLAIN, null);
     }
 

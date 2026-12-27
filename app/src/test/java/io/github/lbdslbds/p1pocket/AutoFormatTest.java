@@ -26,7 +26,7 @@ public class AutoFormatTest {
 
     @Test public void bareTexAndFormulaFilesRemainUsable() {
         for (String text : List.of("x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}", "\\frac{1}",
-                "a^2+b^2=c^2", "\\sum_{i=1}^{n} x_i", "\\int_0^1 x dx")) {
+                "a^2+b^2=c^2", "\\Delta x", "\\int_0^1", "\\sum_{i=1}^{n} x_i", "\\int_0^1 x dx")) {
             assertEquals(text, PaperText.LATEX, AutoFormat.detect(text, 0).chosen(true));
             assertEquals(PaperText.PLAIN, AutoFormat.detect(text, 0).chosen(false));
         }
