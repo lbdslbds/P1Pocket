@@ -11,10 +11,12 @@ final class P1 {
     static final int INITIAL = 0x35769521;
     static final int SESSION = 0x06b8ef59;
     static final int CHUNK = 32 * Raster.STRIDE;
+    private static final int OVERHEAD = 10;
     private static final int PRINT = 0, SET_CRC = 24, FEED = 26, PAPER = 44;
 
     interface Link extends AutoCloseable {
         void open() throws IOException, InterruptedException;
+        // The caller may reuse the packet once write returns. Copy any data needed later.
         void write(byte[] packet) throws IOException, InterruptedException;
         default void pace(int rows) throws InterruptedException { }
         int readByte() throws IOException, InterruptedException;
@@ -77,7 +79,7 @@ final class P1 {
         link.open();
         byte[] value = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(INITIAL ^ SESSION).array();
-        link.write(frame(SET_CRC, 0, INITIAL, value, 0, value.length));
+        link.write(frame(buffer(value.length), SET_CRC, 0, INITIAL, value, 0));
         readReply(link);
         command(link, PAPER, (byte) 0);
     }
@@ -85,10 +87,14 @@ final class P1 {
     private static void send(Link link, Raster sheet, IntConsumer progress)
             throws IOException, InterruptedException {
         progress.accept(0);
+        // Both transports consume the bytes before returning. Reuse full packets locally,
+        // allocating a shorter buffer only for a final partial packet.
+        ByteBuffer packet = buffer(Math.min(CHUNK, sheet.bits.length));
         for (int p = 0; p < sheet.bits.length; p += CHUNK) {
             if (Thread.interrupted()) throw new InterruptedException();
             int count = Math.min(CHUNK, sheet.bits.length - p);
-            link.write(frame(PRINT, p / CHUNK, SESSION, sheet.bits, p, count));
+            if (packet.capacity() != count + OVERHEAD) packet = buffer(count);
+            link.write(frame(packet, PRINT, p / CHUNK, SESSION, sheet.bits, p));
             link.pace(count / Raster.STRIDE);
             progress.accept((p + count) * 100 / sheet.bits.length);
         }
@@ -99,12 +105,17 @@ final class P1 {
 
     private static void command(Link link, int command, byte... payload)
             throws IOException, InterruptedException {
-        link.write(frame(command, 0, SESSION, payload, 0, payload.length));
+        link.write(frame(buffer(payload.length), command, 0, SESSION, payload, 0));
         readReply(link);
     }
 
-    static byte[] frame(int command, int index, int seed, byte[] payload, int start, int size) {
-        return ByteBuffer.allocate(size + 10).order(ByteOrder.LITTLE_ENDIAN)
+    private static ByteBuffer buffer(int size) {
+        return ByteBuffer.allocate(size + OVERHEAD).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static byte[] frame(ByteBuffer packet, int command, int index, int seed, byte[] payload, int start) {
+        int size = packet.capacity() - OVERHEAD;
+        return packet.clear()
                 .put((byte) 2).put((byte) command).put((byte) index).putShort((short) size)
                 .put(payload, start, size).putInt(checksum(seed, payload, start, size))
                 .put((byte) 3).array();

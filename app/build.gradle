@@ -2,37 +2,46 @@ plugins {
     id 'com.android.application'
 }
 
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(27)
+    }
+}
+
 android {
-    namespace 'io.github.lbdslbds.p1pocket'
-    compileSdk 36
+    // This module only uses Java. AGP's built-in Kotlin would add a runtime dependency.
+    enableKotlin = false
+    namespace = 'io.github.lbdslbds.p1pocket'
+    compileSdk = 36
+    buildToolsVersion = '37.0.0'
     defaultConfig {
-        applicationId 'io.github.lbdslbds.p1pocket'
-        minSdk 36
-        targetSdk 36
-        versionCode 5
-        versionName '1.4.0-rc.1'
-        testInstrumentationRunner 'io.github.lbdslbds.p1pocket.PrintProbe'
+        applicationId = 'io.github.lbdslbds.p1pocket'
+        minSdk = 36
+        targetSdk = 36
+        versionCode = 6
+        versionName = '1.4.0-rc.2'
+        testInstrumentationRunner = 'io.github.lbdslbds.p1pocket.PrintProbe'
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.toVersion(27)
+        targetCompatibility = JavaVersion.toVersion(27)
     }
 
     buildTypes {
         debug {
-            applicationIdSuffix '.debug'
+            applicationIdSuffix = '.debug'
         }
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
 
     dependenciesInfo {
-        includeInApk false
-        includeInBundle false
+        includeInApk = false
+        includeInBundle = false
     }
 
     packaging {
