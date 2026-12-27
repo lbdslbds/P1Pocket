@@ -115,7 +115,8 @@ final class P1 {
 
     private static byte[] frame(ByteBuffer packet, int command, int index, int seed, byte[] payload, int start) {
         int size = packet.capacity() - OVERHEAD;
-        return packet.clear()
+        packet.clear();
+        return packet
                 .put((byte) 2).put((byte) command).put((byte) index).putShort((short) size)
                 .put(payload, start, size).putInt(checksum(seed, payload, start, size))
                 .put((byte) 3).array();
