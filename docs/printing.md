@@ -19,6 +19,12 @@
 
 打开 [PDF 试印样张](examples/segments.pdf)，在「版面」选择「2×」和纵向「2 段」。第 1 段是左上角，第 2 段是右上角。先勾选「只打印预览的这一段」试印，再决定是否打印余下的内容。相邻段留有 12 点重叠，拼接时按图文对齐。每段发送后，打印机会单独走纸。详见[文档打印](documents.md)。
 
+## 切到后台能继续打印吗？
+
+可以。等到开始发送或显示打印进度后，按 Home 键或切换到其他应用。纸喵使用 Android 的 [connectedDevice 前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#connected-device) 维持本次蓝牙传输。即使通知被关闭，发送也会继续。任务完成、失败或取消后，纸喵关闭蓝牙连接并停止服务。
+
+请保持打印机开机并在蓝牙范围内。若在系统的「活动应用」中点[停止](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping)、强制停止应用或进程被系统终止，当前任务无法自动恢复。重印前先检查已出的纸，避免重复。普通切换应用和长时间锁屏省电的情况不同，实际效果受机型和系统设置影响。
+
 ## 查看进度和取消
 
 - 首次真正发送给打印机时，系统会询问通知权限。允许后可在通知栏查看百分比或点「取消打印」。如果之前拒绝了，可以在系统设置 → 应用 → 纸喵 → 通知中打开「打印进度」。通知不展示文档名、正文和打印内容。

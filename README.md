@@ -4,7 +4,7 @@
 
 一款只面向 **Android 16 及以上（API 36+）** 的喵喵机 Paperang P1 蓝牙打印应用。非官方项目。已有用户反馈 1.1 版能在 P1 正常出纸，新版文档分段连续打印仍待在实体 P1 上验证。
 
-**[下载 1.3.0 RC1 试印版 APK](https://github.com/lbdslbds/P1Pocket/releases/download/v1.3.0-rc.1/P1Pocket.apk)** · [版本说明与校验文件](https://github.com/lbdslbds/P1Pocket/releases/tag/v1.3.0-rc.1) · [排版与字体指南](docs/typesetting.md) · [文档打印](docs/documents.md)
+**[下载 1.4.0 RC1 试印版 APK](https://github.com/lbdslbds/P1Pocket/releases/download/v1.4.0-rc.1/P1Pocket.apk)** · [版本说明与校验文件](https://github.com/lbdslbds/P1Pocket/releases/tag/v1.4.0-rc.1) · [排版与字体指南](docs/typesetting.md) · [文档打印](docs/documents.md)
 
 <p align="center">
   <img src="docs/home.png" alt="纸喵文字编辑首页" width="30%" />
@@ -44,24 +44,32 @@
 - **PDF** 默认去除四周的空白。点「版面」可保留原边距或选择 2×、3× 放大。放大后横向分列，纵向可以自动分段或指定 2 段、3 段。支持单独补印某一段。
 - 查看[图文步骤和试印样张](docs/documents.md)，了解如何拼接纸条和检查对象是否完整。
 
+## 后台打印
+
+开始发送后可以返回桌面或切换应用。蓝牙服务会继续发送当前任务，完成后自动退出。若手动停止应用，任务不会自动重发。详见[后台打印和取消](docs/printing.md)。
+
+纸喵只把可见区域附近的点阵展开成预览图，每块最多 128 行。离开界面时释放预览缓存、Word 排版缓存和自选字体引用，保留当前页的紧凑点阵和选择状态。正在发送的多页任务仍可使用自己的文档数据。需要重新排版时，纸喵可能再次读取源文件。
+
 ## 试印版体积与内存
 
-[1.3.0 RC1 的 GitHub Actions 构建](https://github.com/lbdslbds/P1Pocket/actions/runs/52096301028)生成了 **222,997 字节（217.8 KiB）** 的签名 APK。下表记录 Android 16 x86_64 模拟器上的一次 `adb shell dumpsys meminfo` 进程 PSS 采样，包含按比例分摊的共享内存。
+[1.4.0 RC1 的 GitHub Actions 构建](https://github.com/lbdslbds/P1Pocket/actions/runs/52104990497)生成了 **227,093 字节（221.8 KiB）** 的签名 APK。下表记录 Android 16 x86_64 模拟器上的一次 `adb shell dumpsys meminfo` 进程 PSS 采样，包含按比例分摊的共享内存。
 
-| 场景 | 进程 PSS |
-| --- | ---: |
-| 打开空白首页 | 24.4 MiB |
-| 预览中文清单 | 27.6 MiB |
-| 预览 Markdown 笔记中的行内和独立公式 | 29.2 MiB |
-| 预览 LaTeX 求根公式 | 24.2 MiB |
-| 打开中文 Markdown 笔记并加载本地 TTF | 34.8 MiB |
-| 分享并预览 1080 × 2340 的 PNG | 32.4 MiB |
-| 预览双页 PDF 的第一页，自动裁边 | 44.0 MiB |
-| 预览 PDF 放大 2×、纵向切为 2 段后的右上角 | 48.3 MiB |
-| 预览 DOCX 几何笔记，含插图、表格和两个公式 | 49.8 MiB |
-| 预览旧版 DOC 样张，含行内图片、简单表格和分式 | 48.6 MiB |
+| 场景 | 前台 PSS | 按 Home 后 5 秒的 PSS |
+| --- | ---: | ---: |
+| 打开空白首页 | 23.7 MiB | 22.9 MiB |
+| 预览中文清单 | 26.1 MiB | — |
+| 预览 Markdown 笔记中的行内和独立公式 | 28.8 MiB | — |
+| 预览 LaTeX 求根公式 | 27.4 MiB | — |
+| 打开中文 Markdown 笔记并加载本地 TTF | 37.6 MiB | 43.1 MiB |
+| 分享并预览 1080 × 2340 的 PNG | 31.8 MiB | — |
+| 预览双页 PDF 的第一页，自动裁边 | 44.7 MiB | — |
+| 预览 PDF 放大 2×、纵向切为 2 段后的右上角 | 48.8 MiB | 47.4 MiB |
+| 预览 DOCX 几何笔记，含插图、表格和两个公式 | 49.9 MiB | 48.3 MiB |
+| 预览旧版 DOC 样张，含行内图片、简单表格和分式 | 49.0 MiB | — |
 
-表中记录的是预览就绪后的主进程内存，不包括 PDF 隔离进程渲染时的临时开销。APK 大小是下载体积。安装后的存储、峰值内存和真机打印时的内存仍会因设备及内容而异。仓库中的截图仅用于说明，未打包到 APK。
+表中记录的是打开预览或切到桌面时的主进程内存。破折号表示未采集该项。测试时没有发起打印，数据不包括 PDF 隔离进程渲染时的临时开销。APK 大小是下载体积。安装后的存储、峰值内存和真机打印时的内存仍会因设备及内容而异。连续切换内容时，进程可能保留先前分配的内存。后台 PSS 也可能暂时高于前台。
+
+查看[预览、后台发送和构建版本对比](docs/memory.md)，包括 Kotlin、Java 17、Java 27 和新版 Android 构建工具的测试。
 
 ## 开发
 
@@ -76,7 +84,7 @@
 
 ## 构建和签名
 
-推送主分支代码或手动运行工作流时，GitHub Actions 会执行单元测试、Lint、R8 压缩和 APK 签名，并在 Android 16 模拟器上安装测试。签名 APK 验证文字、图片与文档流程。独立的调试测试使用模拟 P1 回执检查前台通知、取消和完成状态。纯文档推送不触发构建。提交合并请求时仅运行编译和静态、单元检查，不使用签名凭据。
+推送主分支代码或手动运行工作流时，GitHub Actions 会执行单元测试、Lint、R8 压缩和 APK 签名，并在 Android 16 模拟器上安装测试。签名 APK 验证文字、图片与文档流程。独立的调试测试逐点比对滚动预览、检查清空缓存，并使用模拟 P1 回执验证前台通知、取消以及退到后台后继续发送。纯文档推送不触发构建。提交合并请求时仅运行编译和静态、单元检查，不使用签名凭据。
 
 | Actions 产物 | 内容 |
 | --- | --- |
