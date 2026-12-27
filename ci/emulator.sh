@@ -7,7 +7,16 @@ command -v sdkmanager avdmanager adb
 image='system-images;android-36;google_apis;x86_64'
 sudo chmod a+rw /dev/kvm
 timeout 240 sdkmanager --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
-timeout 45 avdmanager create avd -n p1test -k "$image" -d pixel --force <<< no
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avd="$ANDROID_AVD_HOME/p1test.avd"
+timeout 45 avdmanager create avd -n p1test -k "$image" -d pixel -p "$avd" --force <<< no
+test -s "$avd/config.ini"
+# Command-line tools and emulator releases can use different default AVD homes.
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-36\n' "$avd" > "$ANDROID_AVD_HOME/p1test.ini"
+emulator -list-avds | tee check/avds.txt
+grep -Fxq p1test check/avds.txt
 adb start-server
 emulator -accel-check
 "$ANDROID_HOME/emulator/emulator" -avd p1test -no-audio -no-window -no-boot-anim \
