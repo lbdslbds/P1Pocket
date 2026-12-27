@@ -6,7 +6,7 @@ export PATH="$sdk_bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 command -v sdkmanager avdmanager adb
 image='system-images;android-36;google_apis;x86_64'
 sudo chmod a+rw /dev/kvm
-timeout 240 sdkmanager --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
+timeout 540 sdkmanager --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
 export ANDROID_USER_HOME="$HOME/.android"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"

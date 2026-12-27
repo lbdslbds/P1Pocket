@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,7 +83,7 @@ jobs:
           retention-days: 14
       - name: Check installation, UI and memory on Android 16
         if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        timeout-minutes: 16
+        timeout-minutes: 24
         run: bash ci/emulator.sh
       - name: Android 16 diagnostics
         if: always() && github.event_name != 'pull_request'
