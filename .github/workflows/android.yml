@@ -29,15 +29,23 @@ jobs:
           set -euo pipefail
           javac -version 2>&1 | grep -E '^javac 27([.]|$)'
           java -XX:+PrintFlagsFinal -version 2>&1 | grep -E 'UseCompactObjectHeaders|UseG1GC'
-          if [[ ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]]; then
-            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
-            "$sdkmanager" --install 'build-tools;37.0.0'
+          # Use the runner's SDK manager only to bootstrap the requested command-line tools.
+          sdkbin="$ANDROID_HOME/cmdline-tools/24.0/bin"
+          if [[ ! -x "$sdkbin/sdkmanager" ]]; then
+            bootstrap="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+            "$bootstrap" --channel=0 --install 'cmdline-tools;24.0'
           fi
+          "$sdkbin/sdkmanager" --channel=0 --install 'platforms;android-37.2' 'build-tools;37.0.0' 'platform-tools'
+          echo "$sdkbin" >> "$GITHUB_PATH"
+          "$sdkbin/sdkmanager" --version
       - name: Test and shrink release APK
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --stacktrace test assembleRelease lintRelease assembleDebug assembleDebugAndroidTest
           python3 ci/check-java.py
+          for tool in cmdline-tools/24.0 platforms/android-37.2 build-tools/37.0.0 platform-tools; do
+            echo "$tool $(grep '^Pkg.Revision' "$ANDROID_HOME/$tool/source.properties")" | tee -a app/build/reports/toolchain.txt
+          done
       - name: Sign main branch build and check size, SDK and certificate
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:

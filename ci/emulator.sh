@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p check
-sdk_bin=$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)")
+sdk_bin="$ANDROID_HOME/cmdline-tools/24.0/bin"
+if [[ ! -x "$sdk_bin/sdkmanager" ]]; then
+    sdk_bin=$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)")
+fi
 export PATH="$sdk_bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 command -v sdkmanager avdmanager adb
 image='system-images;android-36;google_apis;x86_64'
 sudo chmod a+rw /dev/kvm
-timeout 540 sdkmanager --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
+timeout 540 sdkmanager --channel=0 --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
+{
+    sdkmanager --version
+    adb version
+    grep '^Pkg.Revision' "$ANDROID_HOME/emulator/source.properties"
+} | tee check/sdk-versions.txt
 export ANDROID_USER_HOME="$HOME/.android"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"

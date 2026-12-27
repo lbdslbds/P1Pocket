@@ -12,7 +12,11 @@ android {
     // This module only uses Java. AGP's built-in Kotlin would add a runtime dependency.
     enableKotlin = false
     namespace = 'io.github.lbdslbds.p1pocket'
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            it.minorApiLevel = 2
+        }
+    }
     buildToolsVersion = '37.0.0'
     defaultConfig {
         applicationId = 'io.github.lbdslbds.p1pocket'
