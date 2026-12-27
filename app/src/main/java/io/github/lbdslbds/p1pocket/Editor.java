@@ -278,15 +278,15 @@ final class Editor {
                                   : "按纸宽缩放，可调整裁边、放大和分段。"
                 : note != null ? note : "按纸宽重新排版，切换字号后会重新分页。");
         pdfLayout.setVisibility(pdf ? View.VISIBLE : View.GONE);
-        pdfLayout.setText("版面  ·  " + (settings.trim() ? "自动裁边" : "原边距") + "  ·  "
-                + (settings.zoom() == 1 ? "适宽" : settings.zoom() + "×") + "  ·  "
-                + (settings.cuts() == 1 ? "自动分段" : "纵向 " + settings.cuts() + " 段"));
+        pdfLayout.setText(ui.context.getString(R.string.pdf_layout, settings.trim() ? "自动裁边" : "原边距",
+                settings.zoom() == 1 ? "适宽" : settings.zoom() + "×",
+                settings.cuts() == 1 ? "自动分段" : "纵向 " + settings.cuts() + " 段"));
         boolean multiple = pdf && total > 1;
         pieces.setVisibility(multiple ? View.VISIBLE : View.GONE);
         onlyPart.setVisibility(multiple ? View.VISIBLE : View.GONE);
         if (multiple) {
-            partInfo.setText((part + 1) + " / " + total + " 段   " + (part / columns + 1)
-                    + " 行 " + (part % columns + 1) + " 列");
+            partInfo.setText(ui.context.getString(R.string.pdf_position, part + 1, total,
+                    part / columns + 1, part % columns + 1));
             backPart.setEnabled(part > 0);
             forwardPart.setEnabled(part + 1 < total);
             backPart.setAlpha(part > 0 ? 1 : .36f);

@@ -258,9 +258,8 @@ public final class MainActivity extends Activity implements PrintJobService.List
         ui.add(content, note, 10);
         zoom.onChange = cuts.onChange = () -> {
             int x = zoom.selected + 1, y = cuts.selected + 1;
-            note.setText((x == 1 ? "按纸宽打印" : "横向分成 " + x + " 列") + "，每页"
-                    + (x * y == 1 ? "通常 1 段" : "至少 " + x * y + " 段")
-                    + "。超长页会自动分段。可逐段预览和单独打印。");
+            note.setText(getString(R.string.pdf_plan, x == 1 ? "按纸宽打印" : "横向分成 " + x + " 列",
+                    x * y == 1 ? "通常 1 段" : "至少 " + x * y + " 段"));
         };
         zoom.onChange.run();
         new AlertDialog.Builder(this).setTitle("PDF 版面").setView(content)
@@ -391,6 +390,8 @@ public final class MainActivity extends Activity implements PrintJobService.List
                     }
                     loaded();
                 });
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException e) {
                 runOnUiThread(() -> {
                     if (version != generation) return;

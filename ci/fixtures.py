@@ -1,5 +1,6 @@
 """Small synthetic two-page documents. No network, user input or office dependencies."""
 import struct
+import zlib
 import zipfile
 from pathlib import Path
 
@@ -33,21 +34,73 @@ def pdf(path):
     path.write_bytes(data)
 
 
+def triangle_png():
+    """Small lossless document fixture drawn on a 600 x 180 source canvas."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    w, h = 600, 180
+    rows = []
+    for y in range(h):
+        line = bytearray([255]) * w
+        for x in range(80, 520):
+            if ((84 <= x < 92 and 12 <= y < 165) or (158 <= y < 166 and 84 <= x < 514)
+                    or (84 <= x <= 514 and abs(12 + (x-84)*.35 - y) < 4)
+                    or (x in range(124, 130) and y >= 120 and y < 163)
+                    or (x in range(88, 127) and y in range(119, 125))):
+                line[x] = 0
+        rows.append(b"\0" + bytes(line))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
 def docx(path):
     ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     lines = ["课堂笔记", "1. 热敏纸打印", "2. 预览 &amp; 校对", "3. 核对纸张方向"] + [
         f"练习 {n + 1}" for n in range(50)]
     paragraphs = "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in lines)
+    rich = """<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>勾股定理</w:t></w:r></w:p>
+    <w:p><w:r><w:drawing><wp:inline><wp:extent cx="3600000" cy="1080000"/>
+    <wp:docPr id="1" name="Triangle"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+    <pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Triangle"/><pic:cNvPicPr/></pic:nvPicPr>
+    <pic:blipFill><a:blip r:embed="rImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+    <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3600000" cy="1080000"/></a:xfrm>
+    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>
+    </wp:inline></w:drawing></w:r></w:p>
+    <w:p><m:oMath><m:r><m:t>c=</m:t></m:r><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>
+    <m:sSup><m:e><m:r><m:t>a</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
+    <m:r><m:t>+</m:t></m:r>
+    <m:sSup><m:e><m:r><m:t>b</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
+    </m:e></m:rad></m:oMath></w:p>
+    <w:tbl><w:tblGrid><w:gridCol w="1200"/><w:gridCol w="1200"/><w:gridCol w="1800"/></w:tblGrid>
+    <w:tr><w:trPr><w:tblHeader/></w:trPr>
+    <w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>直角边</w:t></w:r></w:p></w:tc>
+    <w:tc><w:p><w:r><w:t>斜边</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tc><w:p><w:r><w:t>3</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>4</w:t></w:r></w:p></w:tc>
+    <w:tc><w:p><w:r><w:t>5</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:p><m:oMath><m:r><m:t>A=</m:t></m:r><m:f><m:num><m:r><m:t>ab</m:t></m:r></m:num>
+    <m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p>"""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
                    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="png" ContentType="image/png"/>'
                    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-'
                    'officedocument.wordprocessingml.document.main+xml"/></Types>')
         z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
                    'relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr("word/document.xml", f'<w:document xmlns:w="{ns}"><w:body>{paragraphs}</w:body></w:document>')
+        z.writestr("word/media/triangle.png", triangle_png())
+        z.writestr("word/document.xml", f"""<w:document xmlns:w="{ns}"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <w:body>{rich}{paragraphs}</w:body></w:document>""")
+        z.writestr("word/_rels/document.xml.rels",
+                   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+                   'relationships/image" Target="media/triangle.png"/></Relationships>')
 
 
 def doc(path):

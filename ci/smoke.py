@@ -271,7 +271,13 @@ memory("zoom")
 tap(single, "更换文档")
 word = pick_download("docx")
 assert find(word, "打印第 1 页").get("enabled") == "true"
+assert any("图片 1 · 表格 1 · 公式 2" in n.get("text", "") for n in word.iter("node"))
+assert not any("部分对象" in n.get("text", "") for n in word.iter("node"))
 memory("docx")
+shell("input", "swipe", "542", "1880", "542", "600", "650")
+snapshot("word-rich")
+shell("input", "swipe", "542", "530", "542", "1870", "470")
+word = snapshot("word-return")
 tap(word, "下一页")
 second = snapshot("word2")
 assert find(second, "打印第 2 页").get("enabled") == "true"
