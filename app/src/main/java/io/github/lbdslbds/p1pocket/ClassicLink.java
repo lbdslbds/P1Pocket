@@ -41,7 +41,7 @@ final class ClassicLink implements P1.Link {
         if (Thread.interrupted()) throw new InterruptedException();
         // Closing an RFCOMM socket unblocks connect(), read() and write().
         deadline = SystemClock.elapsedRealtime() + 18000;
-        timer.scheduleAtFixedRate(() -> {
+        timer.scheduleWithFixedDelay(() -> {
             if (SystemClock.elapsedRealtime() >= deadline) close();
         }, 1, 1, TimeUnit.SECONDS);
         socket.connect();
@@ -55,6 +55,11 @@ final class ClassicLink implements P1.Link {
         out.write(packet);
         out.flush();
         deadline = SystemClock.elapsedRealtime() + 12000;
+    }
+
+    // The serial socket can drain much faster than the thermal mechanism.
+    @Override public void pace(int rows) throws InterruptedException {
+        Thread.sleep(rows * 10L);
     }
 
     @Override public int readByte() throws IOException {

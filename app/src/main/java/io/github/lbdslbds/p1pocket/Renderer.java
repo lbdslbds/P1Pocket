@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.graphics.Paint;
+import android.graphics.text.LineBreaker;
 import android.net.Uri;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -26,7 +27,7 @@ final class Renderer {
         StaticLayout layout = StaticLayout.Builder
                 .obtain(value, 0, value.length(), brush, Raster.WIDTH - 2 * PAD)
                 .setAlignment(alignment).setLineSpacing(3, 1.06f)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build();
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).build();
         Raster sheet = new Raster(layout.getHeight() + 2 * PAD);
         Raster.Writer writer = new Raster.Writer(sheet, false, 164);
         int[] pixels = new int[Raster.WIDTH];

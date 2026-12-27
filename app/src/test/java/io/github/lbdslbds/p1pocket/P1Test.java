@@ -38,10 +38,10 @@ public class P1Test {
         assertTrue(p.opened);
         assertEquals(4, p.frames.size());
         // Expected bytes generated separately with Python struct.pack and zlib.crc32.
-        assertEquals("021800040010c547652e3859a803", hex(p.frames.get(0)));
-        assertEquals("022c00010000e7de8c8303", hex(p.frames.get(1)));
-        assertEquals("020000300080" + "00".repeat(47) + "a4442bcc03", hex(p.frames.get(2)));
-        assertEquals("021a0002002c01b04fd9a203", hex(p.frames.get(3)));
+        assertEquals("0218000400787ace332c8980f003", hex(p.frames.get(0)));
+        assertEquals("022c0001000032beb3c003", hex(p.frames.get(1)));
+        assertEquals("020000300080" + "00".repeat(47) + "3dfd6c0303", hex(p.frames.get(2)));
+        assertEquals("021a0002002c018b56235403", hex(p.frames.get(3)));
         assertEquals(3 * p.reply.length, p.read);
     }
 

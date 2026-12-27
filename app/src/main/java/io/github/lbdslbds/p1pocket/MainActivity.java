@@ -166,8 +166,8 @@ public final class MainActivity extends Activity {
                     if (version != generation) return;
                     sheet = ink ? result : null;
                     editor.receipt.show(preview, "");
-                    editor.details.setText("384 × " + result.height + " 点  ·  约 "
-                            + Math.max(1, Math.round(result.height * 25.4f / 203)) + " mm");
+                    editor.details.setText(getString(R.string.dimensions, result.height,
+                            Math.max(1, Math.round(result.height * 25.4f / 203))));
                     if (!ink) editor.message("预览是空白的，请调整内容或深浅", true);
                     editor.printButton(ink, false, "打印");
                 });

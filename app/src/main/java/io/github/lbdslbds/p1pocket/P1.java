@@ -8,13 +8,14 @@ import java.util.function.IntConsumer;
 /** Paperang P1 serial framing, shared by RFCOMM and the BLE serial service. */
 final class P1 {
     static final int INITIAL = 0x35769521;
-    static final int SESSION = 0x50315031;
+    static final int SESSION = 0x06b8ef59;
     static final int CHUNK = 32 * Raster.STRIDE;
     private static final int PRINT = 0, SET_CRC = 24, FEED = 26, PAPER = 44;
 
     interface Link extends AutoCloseable {
         void open() throws IOException, InterruptedException;
         void write(byte[] packet) throws IOException, InterruptedException;
+        default void pace(int rows) throws InterruptedException { }
         int readByte() throws IOException, InterruptedException;
         @Override void close();
     }
@@ -33,8 +34,10 @@ final class P1 {
             if (Thread.interrupted()) throw new InterruptedException();
             int count = Math.min(CHUNK, sheet.bits.length - p);
             link.write(frame(PRINT, p / CHUNK, SESSION, sheet.bits, p, count));
+            link.pace(count / Raster.STRIDE);
             progress.accept((p + count) * 100 / sheet.bits.length);
         }
+        if (Thread.interrupted()) throw new InterruptedException();
         // 300 P1 feed units leave a short margin at the tear bar.
         command(link, FEED, (byte) 0x2c, (byte) 0x01);
     }

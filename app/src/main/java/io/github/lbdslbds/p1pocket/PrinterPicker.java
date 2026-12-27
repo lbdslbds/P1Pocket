@@ -84,7 +84,7 @@ final class PrinterPicker extends ScanCallback {
             }
         } catch (SecurityException | IllegalStateException error) {
             stopScan();
-            tip.setText("请开启蓝牙并允许「附近的设备」权限。");
+            tip.setText(R.string.bluetooth_tip);
         }
     }
 
@@ -133,7 +133,7 @@ final class PrinterPicker extends ScanCallback {
     @Override public void onScanFailed(int errorCode) {
         if (scanner == null) return;
         stopScan();
-        tip.setText("附近搜索未启动。请稍后重试，或在系统蓝牙设置中先配对 P1。");
+        tip.setText(R.string.scan_failed);
     }
 
     private void finished() {

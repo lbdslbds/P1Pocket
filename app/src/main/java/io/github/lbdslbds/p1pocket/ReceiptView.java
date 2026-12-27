@@ -19,9 +19,9 @@ final class ReceiptView extends View {
     private Bitmap preview;
     private String hint = "";
 
-    ReceiptView(Ui ui) {
-        super(ui.context);
-        this.ui = ui;
+    public ReceiptView(android.content.Context context) {
+        super(context);
+        ui = new Ui(context);
         cat = ui.context.getDrawable(R.drawable.sleep);
         setBackground(ui.round(ui.color(R.color.mat), 22));
         setClipToOutline(true);

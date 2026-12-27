@@ -85,7 +85,14 @@ final class Editor {
         ui.add(body, tabs.row, 18);
 
         textCard = card();
-        input = new EditText(ui.context);
+        input = new EditText(ui.context) {
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+                if (canScrollVertically(-1) || canScrollVertically(1)) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setGravity(Gravity.TOP | Gravity.START);
@@ -100,12 +107,6 @@ final class Editor {
         input.setPadding(ui.dp(9), ui.dp(10), ui.dp(9), 0);
         input.setVerticalScrollBarEnabled(true);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        input.setOnTouchListener((v, event) -> {
-            if (input.canScrollVertically(-1) || input.canScrollVertically(1)) {
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-            }
-            return false;
-        });
         ui.add(textCard, input, 0);
         LinearLayout tools = ui.box(false);
         sample = ui.button("", 14);
@@ -163,7 +164,7 @@ final class Editor {
         details.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         previewHeading.addView(details);
         ui.add(body, previewHeading, 22);
-        receipt = new ReceiptView(ui);
+        receipt = new ReceiptView(ui.context);
         ui.add(body, receipt, 12);
 
         LinearLayout footer = ui.box(true);
@@ -202,9 +203,9 @@ final class Editor {
         boolean empty = input.length() == 0;
         ui.caption(sample, empty ? "插入示例" : "清空", empty ? R.drawable.ic_spark : R.drawable.ic_trash,
                 17, ui.color(empty ? R.color.accent : R.color.dim));
-        count.setText(input.length() + " / " + LIMIT);
+        count.setText(ui.context.getString(R.string.character_count, input.length(), LIMIT));
         ui.caption(select, hasImage ? "更换图片" : "选择图片", R.drawable.ic_picture, 22, ui.color(R.color.accent));
-        details.setText("P1  ·  57 mm  ·  203 dpi");
+        details.setText(R.string.specs);
     }
 
     void message(String text, boolean error) {
