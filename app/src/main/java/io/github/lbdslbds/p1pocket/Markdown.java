@@ -50,7 +50,9 @@ final class Markdown {
             if (end.equals("$") && Character.isWhitespace(s.peek())) return ParsedInline.none();
             var start = s.position();
             while (s.hasNext()) {
-                if (!display && s.peek() == '\n') break;
+                // A literal currency sign before a code span must not swallow
+                // the first dollar inside it as the end of a math expression.
+                if (s.peek() == '`' || (!display && s.peek() == '\n')) break;
                 var before = s.position();
                 if (s.next(end)) {
                     String raw = s.getSource(start, before).getContent();
