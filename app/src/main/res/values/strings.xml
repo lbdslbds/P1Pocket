@@ -4,6 +4,7 @@
     <string name="specs">P1\u00a0 ·\u00a0 57 mm\u00a0 ·\u00a0 203 dpi</string>
     <string name="dimensions">384 × %1$d 点\u00a0 ·\u00a0 约 %2$d mm</string>
     <string name="bluetooth_tip">请开启蓝牙并允许「附近的设备」权限。</string>
+    <string name="scan_tip">正在搜索附近的 P1… 请打开打印机，并断开其他打印应用。</string>
     <string name="scan_failed">附近搜索未启动。请稍后重试，或在系统蓝牙设置中先配对 P1。</string>
     <string name="example">今日清单\n\n□  给绿萝浇水\n□  去书店取书\n□  带猫咪晒太阳</string>
 </resources>

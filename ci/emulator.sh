@@ -6,21 +6,31 @@ export PATH="$sdk_bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 command -v sdkmanager avdmanager adb
 image='system-images;android-36;google_apis;x86_64'
 sudo chmod a+rw /dev/kvm
-sdkmanager --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
-avdmanager create avd -n p1test -k "$image" -d pixel --force <<< no
+timeout 240 sdkmanager --install 'emulator' "$image" >check/sdk-install.log || { tail -c 1500 check/sdk-install.log; exit 1; }
+timeout 45 avdmanager create avd -n p1test -k "$image" -d pixel --force <<< no
+adb start-server
+emulator -accel-check
 "$ANDROID_HOME/emulator/emulator" -avd p1test -no-audio -no-window -no-boot-anim \
-    -no-snapshot -gpu swiftshader -memory 2048 -cores 2 >check/emulator.log 2>&1 &
-trap 'adb logcat -d -b crash >check/crashes.txt || true; adb emu kill || true' EXIT
-sleep 3
-kill -0 $! || { tail -n 25 check/emulator.log; exit 1; }
-timeout 320 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
-adb shell input keyevent 82
-adb shell settings put global window_animation_scale 0
-adb shell settings put global transition_animation_scale 0
-adb shell settings put global animator_duration_scale 0
-adb shell wm size 1080x2340
-adb shell wm density 420
-adb install -r dist/P1Pocket.apk
-adb shell input keyevent 82
-python3 ci/smoke.py
+    -no-snapshot -gpu software -feature -Vulkan -camera-back none -memory 2560 -cores 2 >check/emulator.log 2>&1 &
+pid=$!
+trap 'timeout 10 adb logcat -d -b crash >check/crashes.txt || true; timeout 10 adb emu kill || true' EXIT
+start=$SECONDS
+until timeout 8 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
+    if ! kill -0 "$pid" || (( SECONDS - start > 240 )); then
+        tail -n 40 check/emulator.log
+        timeout 8 adb logcat -d -t 120 >check/startup.log || true
+        exit 1
+    fi
+    sleep 3
+done
+echo "Booted in $((SECONDS - start)) seconds"
+timeout 20 adb shell input keyevent 82
+timeout 15 adb shell settings put global window_animation_scale 0
+timeout 15 adb shell settings put global transition_animation_scale 0
+timeout 15 adb shell settings put global animator_duration_scale 0
+timeout 20 adb shell wm size 1080x2340
+timeout 20 adb shell wm density 420
+timeout 60 adb install -r dist/P1Pocket.apk
+timeout 20 adb shell input keyevent 82
+timeout 180 python3 -u ci/smoke.py
 grep -h 'TOTAL PSS:' check/memory-*.txt | tee -a "$GITHUB_STEP_SUMMARY"

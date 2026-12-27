@@ -10,7 +10,7 @@ OUT = Path("check")
 
 
 def shell(*args):
-    return subprocess.check_output(["adb", "shell", *args], text=True)
+    return subprocess.check_output(["adb", "shell", *args], text=True, timeout=35)
 
 
 def snapshot(name):

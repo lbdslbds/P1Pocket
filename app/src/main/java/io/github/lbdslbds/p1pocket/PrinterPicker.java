@@ -78,7 +78,7 @@ final class PrinterPicker extends ScanCallback {
             if (scanner == null) {
                 finished();
             } else {
-                tip.setText("正在搜索附近的 P1… 请打开打印机，并断开其他打印应用。");
+                tip.setText(R.string.scan_tip);
                 scanner.startScan(this);
                 handler.postDelayed(this::finished, 12000);
             }
