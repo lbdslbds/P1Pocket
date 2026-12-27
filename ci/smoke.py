@@ -61,6 +61,49 @@ def share_text(mime, value):
                 "--es", "android.intent.extra.TEXT", shlex.quote(value)))
 
 
+def prepare_downloads():
+    # Use a font that is already on this emulator. No font is shipped or uploaded.
+    fonts = shell("ls", "/system/fonts").splitlines()
+    font = next(f for f in ("NotoSerif-Bold.ttf", "DroidSansMono.ttf",
+                            "Roboto-Regular.ttf", "RobotoStatic-Regular.ttf") if f in fonts)
+    print("Testing local font picker with", font)
+    shell("cp", f"/system/fonts/{font}", "/sdcard/Download/P1.ttf")
+    for example, ext in [("notes.md", "md"), ("quadratic.tex", "tex")]:
+        subprocess.run(["adb", "push", "docs/examples/" + example, "/sdcard/Download/P1." + ext],
+                       check=True, timeout=15)
+    for ext in ("md", "tex", "ttf"):
+        shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+              "-d", "file:///sdcard/Download/P1." + ext)
+
+
+def pick_download(ext):
+    # The system may open a chooser first, then Recents or the last visited folder.
+    filename = "P1." + ext
+    for step in range(6):
+        tree = snapshot(f"picker-{ext}-{step}")
+        labels = {n.get(key) for n in tree.iter("node") for key in ("text", "content-desc")}
+        if filename in labels:
+            tap(tree, filename)
+            return snapshot("import-" + ext)
+        if any("documentsui" in n.get("package", "") for n in tree.iter("node")):
+            for label in ("Downloads", "Download", "Show roots", "Show navigation drawer",
+                          "Open navigation drawer", "Show navigation menu"):
+                if label in labels:
+                    tap(tree, label)
+                    break
+        elif "Files" in labels:
+            tap(tree, "Files")
+    raise AssertionError(f"Unable to select {filename} from the system file picker")
+
+
+def open_example(tree, ext):
+    tap(tree, "打开")
+    tap(snapshot("replace-" + ext), "选择文件")
+    opened = pick_download(ext)
+    assert find(opened, "打印").get("enabled") == "true"
+    return opened
+
+
 def share_screenshot():
     # Exercise a real MediaStore content URI with a one-shot read grant.
     # Only use the screenshot of the clean emulator produced by this job.
@@ -148,4 +191,18 @@ share_text("text/x-tex", r"\frac{1}")
 bad = snapshot("invalid")
 assert find(bad, "打印").get("enabled") == "false"
 assert any("公式第" in n.get("text", "") for n in bad.iter("node"))
+
+prepare_downloads()
+note = open_example(bad, "md")
+assert find(note, "Markdown").get("selected") == "true"
+assert any("数学笔记" in n.get("text", "") for n in note.iter("node"))
+tap(note, "打印字体，黑体")
+tap(snapshot("choose-local-font"), "选择本地字体（TTF / OTF）")
+custom = pick_download("ttf")
+find(custom, "打印字体，自选")
+assert find(custom, "打印").get("enabled") == "true"
+memory("custom")
+equation = open_example(custom, "tex")
+assert find(equation, "LaTeX").get("selected") == "true"
+find(equation, "打印字体，自选")
 print("Android 16 release smoke test passed")

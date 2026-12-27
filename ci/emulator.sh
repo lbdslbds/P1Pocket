@@ -43,5 +43,5 @@ timeout 20 adb shell wm size 1080x2340
 timeout 20 adb shell wm density 420
 timeout 60 adb install -r dist/P1Pocket.apk
 timeout 20 adb shell input keyevent 82
-timeout 240 python3 -u ci/smoke.py
+timeout 330 python3 -u ci/smoke.py
 grep -h 'TOTAL PSS:' check/memory-*.txt | tee -a "$GITHUB_STEP_SUMMARY"
