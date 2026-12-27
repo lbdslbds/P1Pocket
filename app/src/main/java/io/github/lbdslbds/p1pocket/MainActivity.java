@@ -12,13 +12,17 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.Layout;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.TypefaceSpan;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,7 +35,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public final class MainActivity extends Activity {
-    private static final int PHOTO = 1, NEARBY = 2;
+    private static final int PHOTO = 1, NEARBY = 2, DOCUMENT = 3, FONT = 4;
     private static final int[] SIZES = {22, 30, 42};
     private static final Layout.Alignment[] ALIGNMENTS = {Layout.Alignment.ALIGN_NORMAL,
             Layout.Alignment.ALIGN_CENTER, Layout.Alignment.ALIGN_OPPOSITE};
@@ -42,6 +46,10 @@ public final class MainActivity extends Activity {
     private Editor editor;
     private SharedPreferences preferences;
     private Uri image;
+    private Uri fontSource, sharedDocument;
+    private int fontIndex;
+    private Typeface typeface = PrintFiles.system(0);
+    private boolean importing, oversizedShare;
     private Raster sheet;
     private PrinterPicker.Target target;
     private PrinterPicker picker;
@@ -64,6 +72,10 @@ public final class MainActivity extends Activity {
         setContentView(editor.root);
         if (state != null) {
             editor.input.setText(state.getString("text", ""));
+            editor.mode.choose(state.getInt("mode"));
+            fontIndex = state.getInt("fontIndex");
+            typeface = PrintFiles.system(fontIndex);
+            fontSource = state.getParcelable("fontSource", Uri.class);
             editor.size.choose(state.getInt("size", 1));
             editor.alignment.choose(state.getInt("alignment"));
             editor.treatment.choose(state.getInt("treatment"));
@@ -75,7 +87,13 @@ public final class MainActivity extends Activity {
         }
         bind();
         showTarget();
-        refresh();
+        editor.showFormat(PrintFiles.NAMES[fontIndex]);
+        if (sharedDocument != null) load(sharedDocument, false);
+        else if (fontSource != null) load(fontSource, true);
+        else {
+            refresh();
+            if (oversizedShare) editor.message(PaperText.tooLong().getMessage(), true);
+        }
     }
 
     private void importShare(Intent intent) {
@@ -84,9 +102,13 @@ public final class MainActivity extends Activity {
             Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
             if (uri != null && "content".equals(uri.getScheme())) image = uri;
             editor.tabs.choose(1);
-        } else if ("text/plain".equals(intent.getType())) {
+        } else {
+            editor.mode.choose(PaperText.format("", intent.getType(), PaperText.PLAIN));
             CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-            if (value != null) editor.input.setText(value.toString());
+            Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+            if (uri != null && "content".equals(uri.getScheme())) sharedDocument = uri;
+            else if (value != null && value.length() > PaperText.LIMIT) oversizedShare = true;
+            else if (value != null) editor.input.setText(value.toString());
         }
     }
 
@@ -94,7 +116,11 @@ public final class MainActivity extends Activity {
         editor.device.setOnClickListener(v -> bluetooth(true));
         editor.sample.setOnClickListener(v -> {
             if (editor.input.length() == 0) {
-                editor.input.setText(getString(R.string.example));
+                editor.input.setText(switch (editor.mode.selected) {
+                    case PaperText.MARKDOWN -> "# 数学笔记\n**直角三角形**\n- 两直角边为 $a,b$\n\n$$c=\\sqrt{a^2+b^2}$$";
+                    case PaperText.LATEX -> "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}";
+                    default -> getString(R.string.example);
+                });
                 editor.input.setSelection(editor.input.length());
             } else {
                 new AlertDialog.Builder(this).setMessage("清空当前文字？")
@@ -103,6 +129,18 @@ public final class MainActivity extends Activity {
                         .show();
             }
         });
+        editor.mode.onChange = () -> {
+            hideKeyboard();
+            editor.showFormat(PrintFiles.NAMES[fontIndex]);
+            refresh();
+        };
+        editor.open.setOnClickListener(v -> {
+            if (editor.input.length() == 0) chooseFile(DOCUMENT);
+            else new AlertDialog.Builder(this).setMessage("打开文件将替换当前输入的内容。")
+                    .setPositiveButton("选择文件", (d, i) -> chooseFile(DOCUMENT))
+                    .setNegativeButton("取消", null).show();
+        });
+        editor.font.setOnClickListener(v -> chooseFont());
         editor.tabs.onChange = () -> { hideKeyboard(); refresh(); };
         editor.size.onChange = editor.alignment.onChange = editor.treatment.onChange = this::refresh;
         editor.input.addTextChangedListener(new TextWatcher() {
@@ -131,6 +169,90 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void chooseFile(int request) {
+        hideKeyboard();
+        // Some providers mark .md, .tex and font files as application/octet-stream.
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try {
+            startActivityForResult(Intent.createChooser(pick,
+                    request == FONT ? "选择本地 TTF 或 OTF 字体" : "选择 TXT、MD 或 TEX 文件"), request);
+        } catch (ActivityNotFoundException e) {
+            editor.message("未找到系统文件选择器", true);
+        }
+    }
+
+    private void chooseFont() {
+        hideKeyboard();
+        CharSequence[] options = new CharSequence[PrintFiles.NAMES.length];
+        for (int i = 0; i < PrintFiles.CUSTOM; i++) {
+            SpannableString label = new SpannableString(PrintFiles.NAMES[i] + "    纸喵 Aa 123");
+            label.setSpan(new TypefaceSpan(PrintFiles.system(i)), 0, label.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            options[i] = label;
+        }
+        options[PrintFiles.CUSTOM] = "选择本地字体（TTF / OTF）";
+        new AlertDialog.Builder(this).setTitle("打印字体")
+                .setSingleChoiceItems(options, fontIndex, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (index == PrintFiles.CUSTOM) chooseFile(FONT);
+                    else {
+                        fontSource = null;
+                        fontIndex = index;
+                        typeface = PrintFiles.system(index);
+                        editor.showFormat(PrintFiles.NAMES[index]);
+                        refresh();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void load(Uri uri, boolean font) {
+        if (active != null || importing || !"content".equals(uri.getScheme())) return;
+        importing = true;
+        int version = ++generation;
+        if (pending != null) pending.cancel(true);
+        editing(false);
+        editor.printButton(false, false, "正在读取…");
+        int mode = editor.mode.selected;
+        renderer.execute(() -> {
+            try {
+                Typeface chosen = font ? PrintFiles.loadFont(getContentResolver(), uri) : null;
+                PrintFiles.Document doc = font ? null : PrintFiles.read(getContentResolver(), uri, mode);
+                runOnUiThread(() -> {
+                    if (version != generation) return;
+                    if (font) {
+                        fontIndex = PrintFiles.CUSTOM;
+                        fontSource = uri;
+                        typeface = chosen;
+                    } else {
+                        editor.mode.choose(doc.mode());
+                        editor.input.setText(doc.text());
+                        editor.input.setSelection(0);
+                    }
+                    loaded();
+                });
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> {
+                    if (version != generation) return;
+                    if (font && fontIndex == PrintFiles.CUSTOM && typeface == PrintFiles.system(0)) {
+                        fontIndex = 0;
+                        fontSource = null;
+                    }
+                    loaded();
+                    editor.message(e instanceof PaperText.Problem ? e.getMessage() :
+                            (font ? "无法读取字体，请选择本地 TTF 或 OTF 文件" : "无法读取，请选择 UTF-8 文本文件"), true);
+                });
+            }
+        });
+    }
+
+    private void loaded() {
+        importing = false;
+        editing(true);
+        editor.showFormat(PrintFiles.NAMES[fontIndex]);
+        refresh();
+    }
+
     private void hideKeyboard() {
         getSystemService(InputMethodManager.class)
                 .hideSoftInputFromWindow(editor.root.getWindowToken(), 0);
@@ -138,6 +260,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refresh() {
+        if (importing) return;
         int version = ++generation;
         if (pending != null) pending.cancel(true);
         sheet = null;
@@ -152,6 +275,8 @@ public final class MainActivity extends Activity {
             return;
         }
         int size = SIZES[editor.size.selected];
+        int mode = editor.mode.selected;
+        Typeface selectedFont = typeface;
         Layout.Alignment align = ALIGNMENTS[editor.alignment.selected];
         boolean photo = editor.treatment.selected == 0;
         int threshold = editor.shade.getProgress() + 48;
@@ -159,7 +284,7 @@ public final class MainActivity extends Activity {
         pending = renderer.schedule(() -> {
             try {
                 Raster result = picture ? Renderer.image(getContentResolver(), source, photo, threshold)
-                        : Renderer.text(value, size, align);
+                        : Renderer.text(value, size, align, mode, selectedFont);
                 boolean ink = result.hasInk();
                 Bitmap preview = Renderer.preview(result);
                 runOnUiThread(() -> {
@@ -177,7 +302,8 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (version != generation) return;
                     editor.receipt.show(null, "无法生成预览");
-                    String hint = picture ? "无法读取图片，请重新选择" : "文字太长，请分次打印";
+                    String hint = picture ? "无法读取图片，请重新选择" : "无法排版，请检查格式或分段输入";
+                    if (error instanceof PaperText.Problem) hint = error.getMessage();
                     if (error instanceof IllegalArgumentException && error.getMessage() != null
                             && error.getMessage().startsWith("图片太长")) hint = "图片太长，请先裁剪再打印";
                     editor.message(hint, true);
@@ -188,6 +314,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if ((code == FONT || code == DOCUMENT) && result == RESULT_OK
+                && data != null && data.getData() != null) load(data.getData(), code == FONT);
         if (code == PHOTO && result == RESULT_OK && data != null && data.getData() != null
                 && "content".equals(data.getData().getScheme())) {
             image = data.getData();
@@ -324,6 +452,9 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("text", editor.input.getText().toString());
+        out.putInt("mode", editor.mode.selected);
+        out.putInt("fontIndex", fontIndex);
+        out.putParcelable("fontSource", fontSource);
         out.putInt("size", editor.size.selected);
         out.putInt("alignment", editor.alignment.selected);
         out.putInt("treatment", editor.treatment.selected);

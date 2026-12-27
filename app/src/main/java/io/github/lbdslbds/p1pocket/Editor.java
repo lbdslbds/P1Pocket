@@ -23,14 +23,14 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** All measurements are in dp except the printer's dot dimensions. */
 final class Editor {
-    static final int LIMIT = 1200;
+    static final int LIMIT = PaperText.LIMIT;
     final Ui ui;
     final FrameLayout root;
     final LinearLayout textCard, imageCard;
-    final Ui.Segment tabs, size, alignment, treatment;
+    final Ui.Segment tabs, mode, size, alignment, treatment;
     final EditText input;
     final SeekBar shade;
-    final TextView device, sample, count, select, details, status, print;
+    final TextView device, sample, open, font, count, select, details, status, print;
     final ReceiptView receipt;
 
     Editor(Ui ui) {
@@ -85,6 +85,9 @@ final class Editor {
         ui.add(body, tabs.row, 18);
 
         textCard = card();
+        mode = ui.new Segment("排版格式", new String[]{"纯文本", "Markdown", "LaTeX"}, null, false, false);
+        ui.add(textCard, mode.row, 0);
+        divider(textCard, 6);
         input = new EditText(ui.context) {
             @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
                 if (canScrollVertically(-1) || canScrollVertically(1)) {
@@ -110,11 +113,23 @@ final class Editor {
         ui.add(textCard, input, 0);
         LinearLayout tools = ui.box(false);
         sample = ui.button("", 14);
-        ui.pad(sample, 8, 0);
+        ui.pad(sample, 5, 0);
         tools.addView(sample);
+        open = ui.button("打开", 14);
+        open.setContentDescription("打开文本文件");
+        open.setMinWidth(ui.dp(48));
+        tools.addView(open);
+        font = ui.button("字体", 14);
+        font.setMinWidth(ui.dp(54));
+        font.setCompoundDrawablesRelative(null, null, ui.icon(R.drawable.ic_down, 16,
+                ui.color(R.color.accent)), null);
+        ui.pad(font, 4, 0);
+        tools.addView(font);
         count = ui.label("", 13, R.color.dim, false);
         count.setGravity(Gravity.END);
-        ui.pad(count, 10, 0);
+        ui.pad(count, 3, 0);
+        count.setSingleLine(true);
+        count.setEllipsize(TextUtils.TruncateAt.START);
         tools.addView(count, Ui.fill());
         ui.add(textCard, tools, 0);
         divider(textCard, 0);
@@ -206,6 +221,16 @@ final class Editor {
         count.setText(ui.context.getString(R.string.character_count, input.length(), LIMIT));
         ui.caption(select, hasImage ? "更换图片" : "选择图片", R.drawable.ic_picture, 22, ui.color(R.color.accent));
         details.setText(R.string.specs);
+    }
+
+    void showFormat(String fontName) {
+        font.setText(fontName);
+        font.setContentDescription("打印字体，" + fontName);
+        input.setHint(switch (mode.selected) {
+            case PaperText.MARKDOWN -> "# 标题、**粗体** 和 $x^2$";
+            case PaperText.LATEX -> "输入公式，如 \\frac{a}{b}";
+            default -> "写下想打印的内容…";
+        });
     }
 
     void message(String text, boolean error) {

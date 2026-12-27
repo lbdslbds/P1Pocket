@@ -1,6 +1,7 @@
 """Interact with the installed release through the system accessibility tree."""
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -52,6 +53,12 @@ def memory(name):
     report = shell("dumpsys", "meminfo", PKG)
     (OUT / f"memory-{name}.txt").write_text(report)
     assert "TOTAL PSS:" in report
+
+
+def share_text(mime, value):
+    print(shell("am", "start", "-S", "-W", "-n", f"{PKG}/.MainActivity",
+                "-a", "android.intent.action.SEND", "-t", mime,
+                "--es", "android.intent.extra.TEXT", shlex.quote(value)))
 
 
 def share_screenshot():
@@ -114,4 +121,31 @@ tap(image, "线稿黑白")
 line = snapshot("line")
 assert find(line, "线稿黑白").get("selected") == "true"
 assert find(line, "打印").get("enabled") == "true"
+
+share_text("text/markdown", "# Formula\n**Triangle** &amp; area\n$a^2+b^2=c^2$\n\n$$A=\\frac{ab}{2}$$")
+md = snapshot("markdown")
+assert find(md, "Markdown").get("selected") == "true"
+assert find(md, "打印").get("enabled") == "true"
+memory("markdown")
+tap(md, "打印字体，黑体")
+fonts = snapshot("font-list")
+tap(fonts, "等宽    纸喵 Aa 123")
+mono = snapshot("monospace")
+find(mono, "打印字体，等宽")
+assert find(mono, "打印").get("enabled") == "true"
+
+share_text("application/x-tex", r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}")
+tex = snapshot("latex")
+assert find(tex, "LaTeX").get("selected") == "true"
+assert find(tex, "打印").get("enabled") == "true"
+memory("latex")
+tap(tex, "纯文本")
+plain = snapshot("literal")
+assert find(plain, "纯文本").get("selected") == "true"
+assert find(plain, "打印").get("enabled") == "true"
+assert find(tex, "LaTeX").get("selected") != find(plain, "LaTeX").get("selected")
+share_text("text/x-tex", r"\frac{1}")
+bad = snapshot("invalid")
+assert find(bad, "打印").get("enabled") == "false"
+assert any("公式第" in n.get("text", "") for n in bad.iter("node"))
 print("Android 16 release smoke test passed")

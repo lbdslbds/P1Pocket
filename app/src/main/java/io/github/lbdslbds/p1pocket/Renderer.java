@@ -5,12 +5,10 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
-import android.graphics.Paint;
-import android.graphics.text.LineBreaker;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.text.Layout;
 import android.text.StaticLayout;
-import android.text.TextPaint;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -19,15 +17,12 @@ final class Renderer {
     private static final int PAD = 12;
     private static final int BAND = 64;
 
-    static Raster text(String value, int size, Layout.Alignment alignment)
+    static Raster text(String value, int size, Layout.Alignment alignment, int mode, Typeface typeface)
             throws InterruptedException {
-        TextPaint brush = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        brush.setTextSize(size);
-        brush.setColor(Color.BLACK);
-        StaticLayout layout = StaticLayout.Builder
-                .obtain(value, 0, value.length(), brush, Raster.WIDTH - 2 * PAD)
-                .setAlignment(alignment).setLineSpacing(3, 1.06f)
-                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).build();
+        StaticLayout layout = Typeset.layout(value, mode, size, Raster.WIDTH - 2 * PAD, typeface, alignment);
+        if (layout.getHeight() > Raster.MAX_HEIGHT - 2 * PAD) {
+            throw new PaperText.Problem("排版后超过纸长上限，请缩小字号或分次打印");
+        }
         Raster sheet = new Raster(layout.getHeight() + 2 * PAD);
         Raster.Writer writer = new Raster.Writer(sheet, false, 164);
         int[] pixels = new int[Raster.WIDTH];
