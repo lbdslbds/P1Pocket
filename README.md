@@ -2,9 +2,9 @@
 
 [![Android 16 APK](https://github.com/lbdslbds/P1Pocket/actions/workflows/android.yml/badge.svg)](https://github.com/lbdslbds/P1Pocket/actions/workflows/android.yml)
 
-一款只面向 **Android 16 及以上（API 36+）** 的喵喵机 Paperang P1 蓝牙打印应用。非官方项目。已有用户反馈 1.1 版能在 P1 正常出纸，1.2 版新增的连续打印仍待实机验证。
+一款只面向 **Android 16 及以上（API 36+）** 的喵喵机 Paperang P1 蓝牙打印应用。非官方项目。已有用户反馈 1.1 版能在 P1 正常出纸，新版文档分段连续打印仍待在实体 P1 上验证。
 
-**[下载 1.2.0 RC1 试印版 APK](https://github.com/lbdslbds/P1Pocket/releases/download/v1.2.0-rc.1/P1Pocket.apk)** · [版本说明与校验文件](https://github.com/lbdslbds/P1Pocket/releases/tag/v1.2.0-rc.1) · [排版与字体指南](docs/typesetting.md) · [文档打印](docs/documents.md)
+**[下载 1.3.0 RC1 试印版 APK](https://github.com/lbdslbds/P1Pocket/releases/download/v1.3.0-rc.1/P1Pocket.apk)** · [版本说明与校验文件](https://github.com/lbdslbds/P1Pocket/releases/tag/v1.3.0-rc.1) · [排版与字体指南](docs/typesetting.md) · [文档打印](docs/documents.md)
 
 <p align="center">
   <img src="docs/home.png" alt="纸喵文字编辑首页" width="30%" />
@@ -14,7 +14,7 @@
 
 | 文字 | 图片 | 文档 |
 | --- | --- | --- |
-| 自动识别 Markdown 和 LaTeX，支持原样打印、系统或本地字体 | 系统选图、照片抖动、线稿黑白、深浅调节 | PDF 保留版面，DOCX 和 DOC 正文按纸宽分页，选页或连续打印 |
+| 自动识别 Markdown 和 LaTeX，支持原样打印、系统或本地字体 | 系统选图、照片抖动、线稿黑白、深浅调节 | PDF 自动裁边、放大、分段。Word 保留常见插图、表格和公式，按纸宽分页 |
 
 界面跟随 Android 的壁纸配色和深色模式。打印和预览始终使用同一份黑白点阵。参见[浅色清单](docs/sample.png)与[深色图片页](docs/dark.png)。
 
@@ -23,7 +23,7 @@
 1. 点击上方链接获取 `P1Pocket.apk`。也可以在 [GitHub Actions](https://github.com/lbdslbds/P1Pocket/actions/workflows/android.yml) 登录后选择成功的主分支构建，下载 `P1Pocket-Android16` 并解压。
 2. 打开 P1 并装好热敏纸。先断开同一台打印机上的其他应用。点右上角「选择打印机」，允许「附近的设备」权限。
 3. 选择低功耗蓝牙设备，或先在手机的蓝牙设置中配对 P1，再回到应用选择经典蓝牙。设备列表里会显示地址末两组。
-4. 选择文字、图片或文档。首次试印建议用「插入示例」。打开多页文档后，默认只打印当前页。
+4. 选择文字、图片或文档。首次试印建议用「插入示例」。打开多页文档后，默认只打印当前页。PDF 放大后可勾选「只打印预览的这一段」先试印。
 5. 检查黑白预览并点「打印」。首次发送时允许通知，就可以在通知栏查看进度或取消。关掉通知也能在应用内查看进度。
 6. 进度为 100% 表示数据已发送，打印机可能还在走纸。取消后，设备已经收到的内容仍可能出纸。
 
@@ -38,20 +38,28 @@
 - **字体** 点「黑体 ▾」切换五种系统样式，或选择手机上的 TTF / OTF。字体文件不复制到应用目录。
 - **导入** 点「打开」读取 UTF-8 编码的 TXT、MD 或 TEX 文件。另见[示例及限制](docs/typesetting.md)。
 
+## 打印讲义和试卷
+
+- **Word** 建议使用 DOCX。正文、嵌入图片、表格和原生公式会按热敏纸宽度重新排版。旧版 DOC 支持的对象较少。需要保留复杂版式时，请用 Word 导出 PDF。
+- **PDF** 默认去除四周的空白。点「版面」可保留原边距或选择 2×、3× 放大。放大后横向分列，纵向可以自动分段或指定 2 段、3 段。支持单独补印某一段。
+- 查看[图文步骤和试印样张](docs/documents.md)，了解如何拼接纸条和检查对象是否完整。
+
 ## 试印版体积与内存
 
-[1.2.0 RC1 的 GitHub Actions 构建](https://github.com/lbdslbds/P1Pocket/actions/runs/52092394379)生成了 **194,325 字节（189.8 KiB）** 的签名 APK。下表记录 Android 16 x86_64 模拟器上的一次 `adb shell dumpsys meminfo` 进程 PSS 采样，包含按比例分摊的共享内存。
+[1.3.0 RC1 的 GitHub Actions 构建](https://github.com/lbdslbds/P1Pocket/actions/runs/52096301028)生成了 **222,997 字节（217.8 KiB）** 的签名 APK。下表记录 Android 16 x86_64 模拟器上的一次 `adb shell dumpsys meminfo` 进程 PSS 采样，包含按比例分摊的共享内存。
 
 | 场景 | 进程 PSS |
 | --- | ---: |
-| 打开空白首页 | 23.5 MiB |
-| 预览中文清单 | 26.2 MiB |
-| 预览 Markdown 笔记中的行内和独立公式 | 29.1 MiB |
-| 预览 LaTeX 求根公式 | 26.8 MiB |
-| 打开中文 Markdown 笔记并加载本地 TTF | 35.2 MiB |
-| 分享并预览 1080 × 2340 的 PNG | 33.1 MiB |
-| 预览双页 PDF 的第一页 | 43.4 MiB |
-| 预览中文 DOCX 文档 | 46.8 MiB |
+| 打开空白首页 | 24.4 MiB |
+| 预览中文清单 | 27.6 MiB |
+| 预览 Markdown 笔记中的行内和独立公式 | 29.2 MiB |
+| 预览 LaTeX 求根公式 | 24.2 MiB |
+| 打开中文 Markdown 笔记并加载本地 TTF | 34.8 MiB |
+| 分享并预览 1080 × 2340 的 PNG | 32.4 MiB |
+| 预览双页 PDF 的第一页，自动裁边 | 44.0 MiB |
+| 预览 PDF 放大 2×、纵向切为 2 段后的右上角 | 48.3 MiB |
+| 预览 DOCX 几何笔记，含插图、表格和两个公式 | 49.8 MiB |
+| 预览旧版 DOC 样张，含行内图片、简单表格和分式 | 48.6 MiB |
 
 表中记录的是预览就绪后的主进程内存，不包括 PDF 隔离进程渲染时的临时开销。APK 大小是下载体积。安装后的存储、峰值内存和真机打印时的内存仍会因设备及内容而异。仓库中的截图仅用于说明，未打包到 APK。
 
@@ -63,8 +71,8 @@
 - Android 16 的 [BluetoothSocketSettings](https://developer.android.com/reference/android/bluetooth/BluetoothSocketSettings.Builder) 和 `createUsingSocketSettings` 用于经典蓝牙。分组控件使用 [setSupplementalDescription](https://developer.android.com/about/versions/16/features#supplemental-descriptions) 添加无障碍说明。
 - 使用系统[动态色彩](https://developer.android.com/reference/android/R.color#system_primary_light)和深色模式。照片与文档通过系统选择器或分享读取，没有联网、定位或整库读取权限，不建立打印历史。
 - 打印时运行 [connectedDevice 前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#connected-device)，使用 Android 16 的 [ProgressStyle](https://developer.android.com/reference/android/app/Notification.ProgressStyle) 和[实时更新通知](https://developer.android.com/develop/ui/views/notifications/live-update)。系统决定是否在状态栏额外显示实时百分比。
-- PDF 在隔离进程中按页渲染。Word 仅读取正文，处理细节见[文档说明](docs/documents.md)。
-- 384 点宽，每行 48 字节，最多 4096 行。只用两行误差缓存做照片抖动。文字按 64 行、PDF 按 256 行分段绘制。单份打印位图最多 192 KiB，不含解码、预览和系统内存。
+- PDF 在隔离进程中分段渲染。Word 只为当前预览或发送的页面解码图片，完成后释放。详见[文档说明](docs/documents.md)。
+- 384 点宽，每行 48 字节，每段最多 4096 行。只用两行误差缓存做照片抖动。文字按 64 行、PDF 按 256 行分段绘制。单份打印位图最多 192 KiB，不含解码、预览和系统内存。
 
 ## 构建和签名
 
