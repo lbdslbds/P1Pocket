@@ -33,6 +33,8 @@ until timeout 8 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
     sleep 3
 done
 echo "Booted in $((SECONDS - start)) seconds"
+# Let the first-boot launcher finish before changing display metrics.
+sleep 10
 timeout 20 adb shell input keyevent 82
 timeout 15 adb shell settings put global window_animation_scale 0
 timeout 15 adb shell settings put global transition_animation_scale 0
@@ -41,5 +43,5 @@ timeout 20 adb shell wm size 1080x2340
 timeout 20 adb shell wm density 420
 timeout 60 adb install -r dist/P1Pocket.apk
 timeout 20 adb shell input keyevent 82
-timeout 180 python3 -u ci/smoke.py
+timeout 240 python3 -u ci/smoke.py
 grep -h 'TOTAL PSS:' check/memory-*.txt | tee -a "$GITHUB_STEP_SUMMARY"

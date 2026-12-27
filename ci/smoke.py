@@ -14,13 +14,25 @@ def shell(*args):
 
 
 def snapshot(name):
-    time.sleep(1)
-    shell("uiautomator", "dump", "/sdcard/p1.xml")
-    xml = shell("cat", "/sdcard/p1.xml")
+    for attempt in range(4):
+        time.sleep(1)
+        remote = f"/sdcard/p1-{name}-{attempt}.xml"
+        shell("uiautomator", "dump", remote)
+        xml = shell("cat", remote)
+        tree = ET.fromstring(xml)
+        # First boot can put an OS launcher dialog on top of our activity.
+        # Never dismiss an error attributed to the app being tested.
+        title = tree.find(".//node[@resource-id='android:id/alertTitle']")
+        if (title is None or title.get("package") != "android"
+                or title.get("text") not in ("Pixel Launcher isn't responding", "System UI isn't responding")):
+            break
+        print("Waiting for emulator component:", title.get("text"))
+        tap(tree, "Wait")
+        time.sleep(3)
     (OUT / f"{name}.xml").write_text(xml)
     (OUT / f"{name}.png").write_bytes(subprocess.check_output(
         ["adb", "exec-out", "screencap", "-p"], timeout=20))
-    return ET.fromstring(xml)
+    return tree
 
 
 def find(tree, label):
