@@ -391,3 +391,11 @@ run,scenario,build,round,sample,foreground_service,main_pss_kib
 52104990497,signed-zoom,1.4-rc1,1,home-5s,0,48488
 52104990497,signed-docx,1.4-rc1,1,visible,0,51136
 52104990497,signed-docx,1.4-rc1,1,home-5s,0,49416
+52109232150,signed-idle,1.4-rc2,1,visible,0,24244
+52109232150,signed-idle,1.4-rc2,1,home-5s,0,23671
+52109232150,signed-font,1.4-rc2,1,visible,0,33481
+52109232150,signed-font,1.4-rc2,1,home-5s,0,38843
+52109232150,signed-zoom,1.4-rc2,1,visible,0,46121
+52109232150,signed-zoom,1.4-rc2,1,home-5s,0,44399
+52109232150,signed-docx,1.4-rc2,1,visible,0,47398
+52109232150,signed-docx,1.4-rc2,1,home-5s,0,45642
