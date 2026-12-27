@@ -36,13 +36,7 @@ final class PaperBook {
         if (!modern && !ext.endsWith(".doc") && !"application/msword".equals(mime)) return null;
         try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
             if (stream == null) throw new IOException("No stream");
-            WordFlow body;
-            if (modern) body = WordText.docx(stream);
-            else {
-                body = new WordFlow();
-                body.legacy = true;
-                body.body.append(LegacyWord.read(stream), false);
-            }
+            WordFlow body = modern ? WordText.docx(stream) : LegacyWord.read(stream);
             if (body.body.raw.toString().isBlank()) throw new PaperText.Problem("未找到 Word 正文，图片文档请另存为 PDF");
             return new PaperBook(uri, name.isBlank() ? "Word" : name, body);
         }

@@ -19,6 +19,7 @@ import java.util.Map;
 
 /** Image dimensions survive pagination. Sampled pixels live only for the current sheet. */
 final class WordMedia {
+    boolean legacy;
     final Map<String, String> targets = new HashMap<>();
     private final ArrayList<Picture> visible = new ArrayList<>();
 
@@ -60,7 +61,8 @@ final class WordMedia {
         if (wanted.isEmpty()) return false;
         try (InputStream stream = app.getContentResolver().openInputStream(uri)) {
             if (stream == null) throw new IOException("No document");
-            WordArchive.visit(stream, (name, in) -> {
+            if (legacy) LegacyWord.pictures(stream, wanted);
+            else WordArchive.visit(stream, (name, in) -> {
                 List<Picture> copies = wanted.remove(name);
                 if (copies != null) decode(in, copies);
                 return wanted.isEmpty();
@@ -78,7 +80,7 @@ final class WordMedia {
         visible.clear();
     }
 
-    private static void decode(InputStream input, List<Picture> copies)
+    static void decode(InputStream input, List<Picture> copies)
             throws IOException, InterruptedException {
         BufferedInputStream in = new BufferedInputStream(WordArchive.limit(input, 12 * 1024 * 1024), 16384);
         in.mark(256 * 1024);

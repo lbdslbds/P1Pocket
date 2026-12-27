@@ -160,7 +160,7 @@ final class WordFlow {
             int to = layout.getLineEnd(layout.getLineForVertical(y1 - 1));
             collect(layout, from, to);
             boolean complete = media.load(app, uri);
-            String note = legacy ? "旧版 DOC 按正文重排，复杂图文请另存为 DOCX 或 PDF。"
+            String note = legacy ? "旧版 DOC · 图片 " + pictures + " · 表格 " + tables + " · 公式 " + equations
                     : "按纸宽排版 · 图片 " + pictures + " · 表格 " + tables + " · 公式 " + equations;
             if (missing || simplified || !complete) {
                 note += "\n部分对象已简化或未显示，请核对预览，必要时改用 PDF。";

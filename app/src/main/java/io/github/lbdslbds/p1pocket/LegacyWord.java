@@ -8,6 +8,9 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /** Bounded, read-only CFB / Word 97–2003 main story reader (MS-CFB and MS-DOC §2.4.1). */
 final class LegacyWord {
@@ -19,7 +22,7 @@ final class LegacyWord {
     private final Stream directory;
     private final Stream miniFat, miniData;
 
-    static String read(InputStream stream) throws IOException {
+    static WordFlow read(InputStream stream) throws IOException {
         byte[] bytes = stream.readNBytes(MAX + 1);
         if (bytes.length > MAX) throw WordText.large();
         try {
@@ -106,7 +109,7 @@ final class LegacyWord {
         throw invalid();
     }
 
-    private String text() {
+    private WordFlow text() {
         Stream word = find("WordDocument");
         int flags = word.u16(10);
         if (word.u16(0) != 0xa5ec || (flags & 0x8100) != 0) throw invalid();
@@ -124,6 +127,7 @@ final class LegacyWord {
         int pieces = (size - 4) / 12;
         int desc = p + (pieces + 1) * 4;
         StringBuilder raw = new StringBuilder(chars);
+        Map<Integer, Integer> images = new HashMap<>();
         for (int i = 0; i < pieces && raw.length() < chars; i++) {
             int first = table.i32(p + i * 4);
             int last = Math.min(chars, table.i32(p + (i + 1) * 4));
@@ -133,20 +137,98 @@ final class LegacyWord {
             int start = packed & 0x3fffffff;
             raw.append(word.string(ansi ? start / 2 : start, (last - first) * (ansi ? 1 : 2),
                     ansi ? Charset.forName("windows-1252") : StandardCharsets.UTF_16LE));
+            for (int k = first; k < last; k++) {
+                if (raw.charAt(k) != 1) continue;
+                if (images.size() >= 256) throw WordText.large();
+                int address = (ansi ? start / 2 : start) + (k - first) * (ansi ? 1 : 2);
+                images.put(k, picturePosition(word, table, address));
+            }
         }
         if (raw.length() != chars) throw invalid();
-        StringBuilder out = new StringBuilder(chars);
-        int field = 0;
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (c == 19) { field++; continue; }
-            if (c == 20 || c == 21) { field = Math.max(0, field - 1); continue; }
-            if (field > 0) continue;
-            if (c == 7) out.append(" | ");
-            else if (c == '\r' || c == '\n' || c == 11 || c == 12) out.append('\n');
-            else if (c == '\t') out.append("    ");
-            else if (c >= ' ') out.append(c);
+        return LegacyContent.parse(raw.toString(), images);
+    }
+
+    // Resolve the property run for this exact character. Never print unrelated embedded objects.
+    private static int picturePosition(Stream word, Stream table, int address) {
+        int p = word.i32(250), bytes = word.i32(254);
+        if (p < 0 || bytes < 12 || bytes > table.size - p || (bytes - 4) % 8 != 0) return -1;
+        int pages = (bytes - 4) / 8;
+        int low = 0, high = pages;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (table.i32(p + (mid + 1) * 4) <= address) low = mid + 1;
+            else high = mid;
         }
-        return out.toString().strip();
+        if (low >= pages || table.i32(p + low * 4) > address) return -1;
+        int block = table.i32(p + (pages + 1 + low) * 4) & 0x3fffff;
+        if (block >= word.size / 512) return -1;
+        int fkp = block * 512, count = word.u8(fkp + 511);
+        if (count > 101) return -1;
+        for (int i = 0; i < count; i++) {
+            if (address < word.i32(fkp + 4 * i) || address >= word.i32(fkp + 4 * i + 4)) continue;
+            int run = 2 * word.u8(fkp + 4 * (count + 1) + i);
+            if (run < (count + 1) * 4 + count) return -1;
+            int pos = fkp + run + 1, end = pos + word.u8(fkp + run);
+            if (end > fkp + 511) return -1;
+            while (pos + 2 <= end) {
+                int code = word.u16(pos);
+                pos += 2;
+                if (code == 0x6a03 && pos + 4 <= end) return word.i32(pos); // sprmCPicLocation
+                int step = switch (code >>> 13) {
+                    case 0, 1 -> 1;
+                    case 2, 4, 5 -> 2;
+                    case 3 -> 4;
+                    case 6 -> pos < end ? word.u8(pos) + 1 : 1;
+                    default -> 3;
+                };
+                pos += step;
+            }
+        }
+        return -1;
+    }
+
+    static void pictures(InputStream input, Map<String, List<WordMedia.Picture>> wanted)
+            throws IOException, InterruptedException {
+        byte[] file = input.readNBytes(MAX + 1);
+        if (file.length > MAX) throw WordText.large();
+        try {
+            Stream data = new LegacyWord(file).find("Data");
+            for (var item : wanted.entrySet()) {
+                if (Thread.interrupted()) throw new InterruptedException();
+                int pos = Integer.parseInt(item.getKey());
+                if (pos < 0 || pos > data.size - 68 || data.u16(pos + 4) != 68) continue;
+                int bytes = data.i32(pos);
+                if (bytes < 76 || bytes > data.size - pos) continue;
+                // Inline OfficeArt records contain a BLIP header, one or two UIDs and a tag.
+                int end = pos + bytes;
+                for (int q = pos + 68; q + 8 <= Math.min(end, pos + 65536); q++) {
+                    int type = data.u16(q + 2);
+                    if (type != 0xf01d && type != 0xf01e && type != 0xf02a) continue;
+                    int length = data.i32(q + 4);
+                    if (length < 25 || length > end - q - 8) continue;
+                    int head = ((data.u16(q) >>> 4) & 1) == 0 ? 17 : 33;
+                    int start = q + 8 + head;
+                    if (length < head + 8) continue;
+                    if (data.u16(start) != 0x5089 && data.u16(start) != 0xd8ff) continue;
+                    WordMedia.decode(new InputStream() {
+                        int cursor = start;
+                        final int limit = start + length - head;
+                        @Override public int read() {
+                            return cursor < limit ? data.u8(cursor++) : -1;
+                        }
+                        @Override public int read(byte[] b, int off, int len) {
+                            if (len == 0) return 0;
+                            if (cursor >= limit) return -1;
+                            int n = Math.min(len, limit - cursor);
+                            for (int i = 0; i < n; i++) b[off + i] = (byte) data.u8(cursor++);
+                            return n;
+                        }
+                    }, item.getValue());
+                    break;
+                }
+            }
+        } catch (PaperText.Problem | IndexOutOfBoundsException badObject) {
+            // Unsupported OLE and metafile objects are identified in the preview.
+        }
     }
 }

@@ -26,7 +26,8 @@ def snapshot(name):
         # Never dismiss an error attributed to the app being tested.
         title = tree.find(".//node[@resource-id='android:id/alertTitle']")
         if (title is None or title.get("package") != "android"
-                or title.get("text") not in ("Pixel Launcher isn't responding", "System UI isn't responding")):
+                or title.get("text") not in ("Pixel Launcher isn't responding", "System UI isn't responding",
+                                             "Process system isn't responding")):
             break
         print("Waiting for emulator component:", title.get("text"))
         tap(tree, "Wait")
@@ -284,6 +285,8 @@ assert find(second, "打印第 2 页").get("enabled") == "true"
 tap(second, "更换文档")
 legacy = pick_download("doc")
 assert find(legacy, "打印").get("enabled") == "true"
+assert any("图片 1 · 表格 1 · 公式 1" in n.get("text", "") for n in legacy.iter("node"))
+assert not any("部分对象" in n.get("text", "") for n in legacy.iter("node"))
 tap(legacy, "文字")
 assert find(snapshot("text-after-doc"), style).get("checked") == "true"
 print("Android 16 release smoke test passed")

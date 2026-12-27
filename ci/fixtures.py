@@ -104,22 +104,23 @@ def docx(path):
 
 
 def doc(path):
-    # CFB sector 0 = directory, 1 = FAT, 2..9 = WordDocument, 10..17 = 1Table.
-    buf = bytearray(19 * 512)
+    # CFB sector 0 = directory, 1 = FAT, 2..9 = WordDocument, 10..17 = 1Table, 18..25 = Data.
+    buf = bytearray(27 * 512)
     buf[:8] = bytes.fromhex("D0CF11E0A1B11AE1")
     struct.pack_into("<5H", buf, 24, 62, 3, 0xfffe, 9, 6)
     struct.pack_into("<8i", buf, 44, 1, 0, 0, 4096, -2, 0, -2, 0)
     struct.pack_into("<109i", buf, 76, 1, *([-1] * 108))
-    fat = [-2, -3, *range(3, 10), -2, *range(11, 18), -2]
+    fat = [-2, -3, *range(3, 10), -2, *range(11, 18), -2, *range(19, 26), -2]
     struct.pack_into("<128i", buf, 1024, *fat, *([-1] * (128-len(fat))))
-    for i, (name, first) in enumerate([("Root Entry", -2), ("WordDocument", 2), ("1Table", 10)]):
+    for i, (name, first) in enumerate([("Root Entry", -2), ("WordDocument", 2), ("1Table", 10), ("Data", 18)]):
         pos = 512 + 128 * i
         raw = name.encode("utf-16le")
         buf[pos:pos+len(raw)] = raw
         struct.pack_into("<HBBiii", buf, pos+64, len(raw)+2, 5 if not i else 2,
-                         1, 2 if i == 1 else -1, -1, 1 if not i else -1)
+                         1, 2 if i == 1 else 3 if i == 2 else -1, -1, 1 if not i else -1)
         struct.pack_into("<iQ", buf, pos+116, first, 4096 if i else 0)
-    text = "Word 97\r中文文档试印\r纸喵 P1\r"
+    text = ("Word 97\r\x01\r中文文档试印\r直角边\x07斜边\x07\x073, 4\x075\x07\x07"
+            "A=\x13 EQ \\F(ab,2)\x14field\x15\r纸喵 P1\r")
     w = 3 * 512
     struct.pack_into("<HH", buf, w, 0xa5ec, 0xc1)
     struct.pack_into("<H", buf, w+10, 0x1200)
@@ -127,6 +128,21 @@ def doc(path):
     struct.pack_into("<ii", buf, w+418, 0, 21)
     buf[w+1024:w+1024+len(text)*2] = text.encode("utf-16le")
     struct.pack_into("<BiiiHiH", buf, 11*512, 2, 16, 0, len(text), 0, 1024, 0)
+    # A CHPX run for the inline PNG, associated by its file position.
+    pic = 1024 + text.index("\x01")*2
+    struct.pack_into("<ii", buf, w+250, 64, 12)
+    struct.pack_into("<iii", buf, 11*512+64, pic, pic+2, 6)
+    chpx = w + 6*512
+    struct.pack_into("<iiB", buf, chpx, pic, pic+2, 240)
+    struct.pack_into("<BHi", buf, chpx+480, 6, 0x6a03, 0)
+    buf[chpx+511] = 1
+    png = triangle_png()
+    data = 19*512
+    assert len(png) + 93 < 4096
+    struct.pack_into("<iHH", buf, data, 93+len(png), 68, 100)
+    struct.pack_into("<HHI", buf, data+68, 0x6e00, 0xf01e, 17+len(png))
+    buf[data+92] = 255
+    buf[data+93:data+93+len(png)] = png
     path.write_bytes(buf)
 
 
