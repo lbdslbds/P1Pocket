@@ -11,7 +11,6 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -30,9 +29,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.SeekBar;
 
 import java.io.IOException;
-import java.util.concurrent.Future;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 public final class MainActivity extends Activity implements PrintJobService.Listener {
     private static final int PHOTO = 1, NEARBY = 2, DOCUMENT = 3, FONT = 4,
@@ -41,9 +37,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
     private static final Layout.Alignment[] ALIGNMENTS = {Layout.Alignment.ALIGN_NORMAL,
             Layout.Alignment.ALIGN_CENTER, Layout.Alignment.ALIGN_OPPOSITE};
 
-    private final ScheduledThreadPoolExecutor renderer = new ScheduledThreadPoolExecutor(1);
-    private Future<?> pending;
-    private int generation;
+    private final PreviewTasks previews = new PreviewTasks();
     private Editor editor;
     private SharedPreferences preferences;
     private Uri image;
@@ -64,9 +58,6 @@ public final class MainActivity extends Activity implements PrintJobService.List
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        renderer.setRemoveOnCancelPolicy(true);
-        renderer.setKeepAliveTime(8, TimeUnit.SECONDS);
-        renderer.allowCoreThreadTimeOut(true);
         preferences = getSharedPreferences("printer", MODE_PRIVATE);
         String address = preferences.getString("address", "");
         if (BluetoothAdapter.checkBluetoothAddress(address)) {
@@ -175,7 +166,12 @@ public final class MainActivity extends Activity implements PrintJobService.List
                     .setNegativeButton("取消", null).show();
         });
         editor.font.setOnClickListener(v -> chooseFont());
-        editor.tabs.onChange = () -> { hideKeyboard(); refresh(); };
+        editor.tabs.onChange = () -> {
+            hideKeyboard();
+            if (editor.tabs.selected != 2 && book != null) book.trim();
+            if (editor.tabs.selected != 0 && fontSource != null) typeface = null;
+            refresh();
+        };
         editor.size.onChange = editor.alignment.onChange = editor.treatment.onChange = this::refresh;
         editor.input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -349,11 +345,10 @@ public final class MainActivity extends Activity implements PrintJobService.List
         if (importing || !"content".equals(uri.getScheme())) return;
         boolean font = request == FONT;
         importing = true;
-        int version = ++generation;
-        if (pending != null) pending.cancel(true);
+        int version = previews.next();
         editing(false);
         if (!PrintJobService.busy()) editor.printButton(false, false, "正在读取…");
-        renderer.execute(() -> {
+        previews.load(() -> {
             try {
                 Typeface chosen = font ? PrintFiles.loadFont(getContentResolver(), uri) : null;
                 String name = font ? "" : PrintFiles.name(getContentResolver(), uri);
@@ -365,7 +360,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
                 PrintFiles.Document doc = font || opened != null ? null
                         : PrintFiles.read(getContentResolver(), uri, name, PaperText.PLAIN);
                 runOnUiThread(() -> {
-                    if (version != generation) return;
+                    if (!previews.accepts(version)) return;
                     if (font) {
                         fontIndex = PrintFiles.CUSTOM;
                         fontSource = uri;
@@ -394,7 +389,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
                 Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException e) {
                 runOnUiThread(() -> {
-                    if (version != generation) return;
+                    if (!previews.accepts(version)) return;
                     if (font && fontIndex == PrintFiles.CUSTOM && typeface == PrintFiles.system(0)) {
                         fontIndex = 0;
                         fontSource = null;
@@ -409,6 +404,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
 
     private void loaded() {
         importing = false;
+        previews.trim(editor.receipt, book);
         editing(!PrintJobService.busy());
         editor.showFormat(PrintFiles.NAMES[fontIndex]);
         restoreOrRefresh();
@@ -439,8 +435,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
 
     private void refresh() {
         if (importing) return;
-        int version = ++generation;
-        if (pending != null) pending.cancel(true);
+        int version = previews.next();
         sheet = null;
         boolean picture = editor.tabs.selected == 1;
         boolean document = editor.tabs.selected == 2;
@@ -449,7 +444,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
         if (PrintJobService.busy()) return;
         updatePrint();
         editor.message("", false);
-        String value = editor.input.getText().toString();
+        String value = document || picture ? "" : editor.input.getText().toString();
         Uri source = image;
         PaperBook open = book;
         if (picture ? source == null : document ? open == null : value.trim().isEmpty()) {
@@ -464,26 +459,35 @@ public final class MainActivity extends Activity implements PrintJobService.List
         int number = pageIndex, style = bookStyle(), segment = partIndex;
         PdfLayout.Settings options = pdfLayout;
         Typeface selectedFont = typeface;
+        Uri customFont = fontSource;
         Layout.Alignment align = ALIGNMENTS[editor.alignment.selected];
         boolean photo = editor.treatment.selected == 0;
         int threshold = editor.shade.getProgress() + 48;
         if (document) editor.receipt.show(null, "正在排版…");
-        pending = renderer.schedule(() -> {
+        previews.post(() -> {
             try {
                 PaperBook.Page page = document ? open.read(getApplicationContext(), number, style, options, segment) : null;
                 AutoFormat format = document || picture ? null : AutoFormat.detect(value, hintMode);
                 if (format != null) runOnUiThread(() -> {
-                    if (version == generation) {
+                    if (previews.accepts(version)) {
                         editor.styled.setVisibility(format.detected() ? View.VISIBLE : View.GONE);
                     }
                 });
+                Typeface font = selectedFont;
+                if (format != null && font == null) {
+                    try {
+                        font = PrintFiles.loadFont(getContentResolver(), customFont);
+                    } catch (IOException | RuntimeException missing) {
+                        throw new PaperText.Problem("无法重新读取自选字体，请重新选择字体");
+                    }
+                }
+                Typeface resolvedFont = font;
                 Raster result = document ? page.raster() : picture
                         ? Renderer.image(getContentResolver(), source, photo, threshold)
-                        : Renderer.text(value, size, align, format, formatted, selectedFont);
+                        : Renderer.text(value, size, align, format, formatted, resolvedFont);
                 boolean ink = result.hasInk();
-                Bitmap preview = Renderer.preview(result);
                 runOnUiThread(() -> {
-                    if (version != generation || PrintJobService.busy()) return;
+                    if (!previews.complete(version) || PrintJobService.busy()) return;
                     if (document) {
                         pageCount = page.count();
                         partCount = page.parts();
@@ -491,8 +495,9 @@ public final class MainActivity extends Activity implements PrintJobService.List
                         bookNote = page.note();
                         documentInfo();
                     }
+                    if (format != null) typeface = resolvedFont;
                     sheet = result;
-                    editor.receipt.show(preview, "");
+                    editor.receipt.show(result, "");
                     editor.details.setText(getString(R.string.dimensions, result.height,
                             Math.max(1, Math.round(result.height * 25.4f / 203))));
                     if (!ink) editor.message(document ? "本页为空白，连续打印时将跳过"
@@ -503,7 +508,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
                 // A newer edit owns the preview.
             } catch (IOException | RuntimeException error) {
                 runOnUiThread(() -> {
-                    if (version != generation || PrintJobService.busy()) return;
+                    if (!previews.complete(version) || PrintJobService.busy()) return;
                     editor.receipt.show(null, "无法生成预览");
                     String hint = document ? "无法读取页面，请先将文档保存到手机"
                             : picture ? "无法读取图片，请重新选择" : "无法排版，请检查格式或分段输入";
@@ -513,7 +518,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
                     editor.message(hint, true);
                 });
             }
-        }, 140, TimeUnit.MILLISECONDS);
+        });
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -585,7 +590,7 @@ public final class MainActivity extends Activity implements PrintJobService.List
             BluetoothDevice device = adapter.getRemoteDevice(target.address());
             P1.Link link = target.ble() ? new BleLink(this, device) : new ClassicLink(device);
             Raster preview = sheet;
-            PaperBook document = book;
+            PaperBook document = book == null ? null : book.forPrint();
             int style = bookStyle(), index = pageIndex;
             boolean everyPage = all();
             int count = everyPage ? pageCount : 1;
@@ -663,12 +668,16 @@ public final class MainActivity extends Activity implements PrintJobService.List
 
     @Override protected void onStart() {
         super.onStart();
+        boolean retry = previews.resume();
         PrintJobService.observe(this);
         if (printing && !PrintJobService.busy()) {
             printing = false;
             editing(!importing);
-            refresh();
+            documentInfo();
+            updatePrint();
+            if (sheet == null) retry = true;
         }
+        if (retry && !PrintJobService.busy()) refresh();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -703,12 +712,18 @@ public final class MainActivity extends Activity implements PrintJobService.List
             picker = null;
         }
         PrintJobService.detach(this);
+        previews.pause(editor.receipt, book);
+        if (fontSource != null) typeface = null;
         super.onStop();
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN && editor != null) previews.trim(editor.receipt, book);
+    }
+
     @Override protected void onDestroy() {
-        generation++;
-        renderer.shutdownNow();
+        previews.close();
         PrintJobService.detach(this);
         super.onDestroy();
     }

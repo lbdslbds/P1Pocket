@@ -82,11 +82,6 @@ final class Renderer {
         }
     }
 
-    // One alpha byte per dot. The preview is made from the actual print data.
-    static Bitmap preview(Raster sheet) {
-        return preview(sheet, Raster.WIDTH);
-    }
-
     // Use only the cell width for embedded pictures. ALPHA_8 rows can include padding.
     static Bitmap preview(Raster sheet, int width) {
         Bitmap result = Bitmap.createBitmap(width, sheet.height, Bitmap.Config.ALPHA_8);

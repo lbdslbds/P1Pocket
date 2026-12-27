@@ -18,10 +18,16 @@ def shell(*args):
 def snapshot(name):
     for attempt in range(4):
         time.sleep(1)
-        remote = f"/sdcard/p1-{name}-{attempt}.xml"
-        shell("uiautomator", "dump", remote)
-        xml = shell("cat", remote)
-        tree = ET.fromstring(xml)
+        remote = f"/data/local/tmp/p1-{name}-{attempt}.xml"
+        try:
+            shell("uiautomator", "dump", remote)
+            xml = shell("cat", remote)
+            tree = ET.fromstring(xml)
+        except (subprocess.CalledProcessError, ET.ParseError):
+            if attempt == 3:
+                raise
+            time.sleep(1.5)
+            continue
         # First boot can put an OS launcher dialog on top of our activity.
         # Never dismiss an error attributed to the app being tested.
         title = tree.find(".//node[@resource-id='android:id/alertTitle']")
@@ -55,6 +61,22 @@ def memory(name):
     report = shell("dumpsys", "meminfo", PKG)
     (OUT / f"memory-{name}.txt").write_text(report)
     assert "TOTAL PSS:" in report
+
+
+def background(name):
+    pid = shell("pidof", PKG).strip()
+    shell("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(5)
+    status = shell("dumpsys", "activity", "activities")
+    active = [s for s in status.splitlines() if "ResumedActivity" in s or "mFocusedApp=" in s]
+    assert active and all(PKG not in s for s in active), active
+    assert "isForeground=true" not in shell("dumpsys", "activity", "services", PKG)
+    report = shell("dumpsys", "meminfo", "--local", pid)
+    assert "TOTAL PSS:" in report and PKG in report
+    (OUT / f"memory-background-{name}.txt").write_text(report)
+    shell("am", "start", "-W", "--activity-single-top", "--activity-reorder-to-front",
+          "-n", f"{PKG}/.MainActivity")
+    return snapshot("resumed-" + name)
 
 
 def share_text(mime, value):
@@ -142,6 +164,7 @@ for control in ["插入示例", "居中", "选择打印机", "文字", "打印"]
     _, top, _, bottom = map(int, re.findall(r"\d+", bounds))
     assert bottom - top >= 126, f"Touch target below 48 dp: {control}"
 memory("idle")
+start = background("idle")
 tap(start, "插入示例")
 sample = snapshot("sample")
 assert find(sample, "打印").get("enabled") == "true"
@@ -217,6 +240,8 @@ custom = pick_download("ttf")
 find(custom, "打印字体，自选")
 assert find(custom, "打印").get("enabled") == "true"
 memory("custom")
+custom = background("font")
+find(custom, "打印字体，自选")
 equation = open_example(custom, "tex")
 assert find(equation, style).get("checked") == "true"
 find(equation, "打印字体，自选")
@@ -269,12 +294,17 @@ tap(piece, "只打印预览的这一段")
 single = snapshot("pdf-single")
 assert find(single, "打印第 2 段").get("enabled") == "true"
 memory("zoom")
+single = background("zoom")
+assert find(single, "打印第 2 段").get("enabled") == "true"
+assert find(single, "只打印预览的这一段").get("checked") == "true"
 tap(single, "更换文档")
 word = pick_download("docx")
 assert find(word, "打印第 1 页").get("enabled") == "true"
 assert any("图片 1 · 表格 1 · 公式 2" in n.get("text", "") for n in word.iter("node"))
 assert not any("部分对象" in n.get("text", "") for n in word.iter("node"))
 memory("docx")
+word = background("docx")
+assert find(word, "打印第 1 页").get("enabled") == "true"
 shell("input", "swipe", "542", "1880", "542", "600", "650")
 snapshot("word-rich")
 shell("input", "swipe", "542", "530", "542", "1870", "470")

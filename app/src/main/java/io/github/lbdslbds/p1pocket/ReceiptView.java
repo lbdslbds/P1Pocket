@@ -1,22 +1,25 @@
 package io.github.lbdslbds.p1pocket;
 
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 /** Draw at paper aspect ratio without allocating a screen-sized bitmap. */
-final class ReceiptView extends View {
+final class ReceiptView extends View implements ViewTreeObserver.OnScrollChangedListener {
     private final Ui ui;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF paper = new RectF();
     private final Path edge = new Path();
     private final Drawable cat;
-    private Bitmap preview;
+    private final Rect visible = new Rect();
+    private final PreviewBands bands = new PreviewBands();
+    private Raster preview;
     private String hint = "";
 
     public ReceiptView(android.content.Context context) {
@@ -27,18 +30,41 @@ final class ReceiptView extends View {
         setClipToOutline(true);
     }
 
-    void show(Bitmap bitmap, String label) {
+    void show(Raster bitmap, String label) {
         preview = bitmap;
+        bands.clear();
         hint = label;
-        setContentDescription(bitmap == null ? label : "黑白打印预览，宽 384 点，高 " + bitmap.getHeight() + " 点");
+        setContentDescription(bitmap == null ? label : "黑白打印预览，宽 384 点，高 " + bitmap.height + " 点");
         requestLayout();
         invalidate();
+    }
+
+    void trim() {
+        bands.clear();
+        invalidate();
+    }
+
+    int cachedBytes() { return bands.bytes(); }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getViewTreeObserver().addOnScrollChangedListener(this);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnScrollChangedListener(this);
+        bands.clear();
+        super.onDetachedFromWindow();
+    }
+
+    @Override public void onScrollChanged() {
+        if (preview != null) invalidate();
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int w = MeasureSpec.getSize(widthSpec);
         float pw = Math.max(1, Math.min(ui.dp(368), w - ui.dp(64)));
-        float h = preview == null ? ui.dp(138) : pw * preview.getHeight() / Raster.WIDTH;
+        float h = preview == null ? ui.dp(138) : pw * preview.height / Raster.WIDTH;
         float top = ui.dp(20);
         paper.set((w - pw) / 2, top, (w + pw) / 2, top + h);
         setMeasuredDimension(w, Math.round(paper.bottom) + ui.dp(29));
@@ -55,10 +81,15 @@ final class ReceiptView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        if (!getLocalVisibleRect(visible)) {
+            bands.clear();
+            return;
+        }
         paint.setColor(ui.color(R.color.dot));
         int gap = ui.dp(14);
         for (int x = gap / 2; x < getWidth(); x += gap) {
-            for (int y = gap / 2; y < getHeight(); y += gap) {
+            for (int y = Math.max(0, visible.top / gap - 1) * gap + gap / 2;
+                 y < getHeight() && y <= visible.bottom + gap; y += gap) {
                 if (!paper.contains(x, y)) canvas.drawCircle(x, y, ui.dp(.8f), paint);
             }
         }
@@ -75,8 +106,7 @@ final class ReceiptView extends View {
         canvas.drawPath(edge, paint);
         if (preview != null) {
             paint.setColor(Color.BLACK);
-            paint.setFilterBitmap(true);
-            canvas.drawBitmap(preview, null, paper, paint);
+            bands.draw(preview, visible, paper, canvas, paint);
         } else {
             int x = getWidth() / 2, y = (int) paper.top + ui.dp(14);
             cat.setBounds(x - ui.dp(69), y, x + ui.dp(69), y + ui.dp(66));

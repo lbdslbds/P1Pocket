@@ -7,6 +7,11 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
@@ -102,6 +107,44 @@ public final class PrintProbe extends Instrumentation {
         }
     }
 
+    /** Scroll through a 4096-row test receipt. Check each visible dot, including tile edges. */
+    private static void checkPreview() {
+        Raster full = new Raster(Raster.MAX_HEIGHT);
+        for (int i = 0; i < full.bits.length; i++) full.bits[i] = (byte) (i * 31 + (i >>> 5));
+        PreviewBands bands = new PreviewBands();
+        Paint ink = new Paint(Paint.FILTER_BITMAP_FLAG);
+        RectF page = new RectF(0, 0, Raster.WIDTH, full.height);
+        int h = 131;
+        Bitmap surface = Bitmap.createBitmap(Raster.WIDTH, h, Bitmap.Config.ARGB_8888);
+        int[] line = new int[Raster.WIDTH];
+        try {
+            Canvas canvas = new Canvas(surface);
+            int peak = 0;
+            for (int y0 : new int[]{0, 126, 777, full.height - h, 127, 0}) {
+                canvas.drawColor(Color.WHITE);
+                canvas.save();
+                canvas.translate(0, -y0);
+                bands.draw(full, new Rect(0, y0, Raster.WIDTH, y0 + h), page, canvas, ink);
+                canvas.restore();
+                peak = Math.max(peak, bands.bytes());
+                for (int y = 0; y < h; y++) {
+                    surface.getPixels(line, 0, Raster.WIDTH, 0, y, Raster.WIDTH, 1);
+                    for (int x = 0; x < Raster.WIDTH; x++) {
+                        if (line[x] != (black(full, x, y0 + y) ? Color.BLACK : Color.WHITE)) {
+                            throw new AssertionError("Preview mismatch at " + x + ", " + (y0 + y));
+                        }
+                    }
+                }
+                if (y0 == 777) bands.clear();
+            }
+            check(peak > 0 && peak <= 4 * 128 * Raster.WIDTH, "unbounded preview");
+            bands.clear();
+            check(bands.bytes() == 0, "hidden preview retained pixels");
+        } finally {
+            surface.recycle();
+        }
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -109,6 +152,7 @@ public final class PrintProbe extends Instrumentation {
             Activity main = startActivitySync(new Intent(app, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             checkWord(app);
+            checkPreview();
             NotificationManager manager = app.getSystemService(NotificationManager.class);
             Raster page = new Raster(1536);
             page.bits[0] = 1;
@@ -128,14 +172,22 @@ public final class PrintProbe extends Instrumentation {
             check(slow.closed.await(6, TimeUnit.SECONDS), "cancel link");
             waitFor(manager, false, "已取消");
             SystemClock.sleep(500);
-            FakeLink fast = new FakeLink(40);
+            FakeLink fast = new FakeLink(125);
             runOnMainSync(() -> check(PrintJobService.start(main, fast, 1, i -> page), "restart"));
-            check(fast.closed.await(10, TimeUnit.SECONDS), "finish link");
+            int beforeHome = waitFor(manager, true, "%").extras.getInt(Notification.EXTRA_PROGRESS);
+            runOnMainSync(() -> check(main.moveTaskToBack(true), "move task to background"));
+            SystemClock.sleep(1200);
+            int afterHome = waitFor(manager, true, "%").extras.getInt(Notification.EXTRA_PROGRESS);
+            check(afterHome > beforeHome, "progress while UI hidden");
+            check(fast.closed.await(12, TimeUnit.SECONDS), "finish link");
             waitFor(manager, false, "100%");
             for (StatusBarNotification s : manager.getActiveNotifications()) {
                 check(s.getId() != PrintJobService.PROGRESS, "stale ongoing");
             }
-            result.putString("stream", "Word grid and picture tests passed\nP1 progress test passed (" + current + "% -> " + later
+            result.putString("stream", "Word grid and picture tests passed\n"
+                    + "Preview scroll and cache release passed\n"
+                    + "Background progress " + beforeHome + "% -> " + afterHome + "%\n"
+                    + "P1 progress test passed (" + current + "% -> " + later
                     + "%, cancelled, then completed 100%)\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
